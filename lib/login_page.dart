@@ -361,148 +361,46 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-                          const Spacer(),
-
-                          const SizedBox(height: 16),
-
-                          // Sign up prompt
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                "Don't have an account? ",
-                                style: GoogleFonts.nunito(
-                                  color: AppColors.secondaryText,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              GestureDetector(
-                                onTap: _navigateToHome,
-                                child: Text(
-                                  'Explore as Guest',
-                                  style: GoogleFonts.fredoka(
-                                    color: AppColors.primary,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    decoration: TextDecoration.underline,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 12),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInputSection({
-    required String label,
-    required String hint,
-    required TextEditingController controller,
-    required IconData icon,
-    TextInputType? keyboardType,
-    bool isPassword = false,
-    bool obscureText = false,
-    VoidCallback? onToggleVisibility,
-  }) {
+  Widget _buildFooter() {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: GoogleFonts.fredoka(
-            color: AppColors.darkBrown,
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 6),
-
-        Container(
-          height: 48,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: const Color(0xFF90BFCE),
-              width: 1.8,
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              "Don't have an account? ",
+              style: GoogleFonts.nunito(
+                color: AppColors.secondaryText,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0xFFC9E6ED),
-                blurRadius: 0,
-                offset: Offset(0, 3.5),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              const SizedBox(width: 12),
-
-              Icon(
-                icon,
-                size: 18,
-                color: const Color(0xFF7A6F68),
-              ),
-
-              const SizedBox(width: 10),
-
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  keyboardType: keyboardType,
-                  obscureText: isPassword && obscureText,
-                  style: GoogleFonts.nunito(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.darkBrown,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    hintStyle: GoogleFonts.nunito(
-                      color: const Color(0xFF9E9590),
-                      fontSize: 13,
-                    ),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
-                    filled: false,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                    ),
-                  ),
+            GestureDetector(
+              onTap: _viewModel.isBusy ? null : _openRegister,
+              child: Text(
+                'Sign Up',
+                style: GoogleFonts.fredoka(
+                  color: AppColors.primary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.underline,
                 ),
               ),
-
-              if (isPassword && onToggleVisibility != null)
-                IconButton(
-                  icon: Icon(
-                    obscureText
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    size: 18,
-                    color: const Color(0xFF7A6F68),
-                  ),
-                  onPressed: onToggleVisibility,
-                )
-              else
-                const SizedBox(width: 12),
-            ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        GestureDetector(
+          onTap: _viewModel.isBusy ? null : _goToHome,
+          child: Text(
+            'Explore as Guest',
+            style: GoogleFonts.nunito(
+              color: const Color(0xFF6E5F57),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              decoration: TextDecoration.underline,
+            ),
           ),
         ),
       ],
