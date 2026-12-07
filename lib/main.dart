@@ -5,6 +5,7 @@ import 'core/theme/app_theme.dart';
 import 'screens/main_navigation.dart';
 import 'splash_page.dart';
 import 'login_page.dart';
+import 'register_page.dart';
 
 const String supabaseUrl = 'https://lpkbcvlylrboqczywcgc.supabase.co';
 
@@ -21,7 +22,9 @@ Future<void> main() async {
 
   await testSupabaseConnection();
 
-  runApp(const MyApp());
+  runApp(
+    MyApp(isLoggedIn: Supabase.instance.client.auth.currentSession != null),
+  );
 }
 
 // Test Supabase initialization
@@ -37,7 +40,10 @@ Future<void> testSupabaseConnection() async {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.isLoggedIn = false});
+
+  /// True when Supabase restored a saved session at startup.
+  final bool isLoggedIn;
 
   @override
   Widget build(BuildContext context) {
@@ -45,12 +51,14 @@ class MyApp extends StatelessWidget {
       title: 'Nexora',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const SplashPage(),
+      // Returning users skip the splash/login flow.
+      home: isLoggedIn ? const MainNavigation() : const SplashPage(),
       routes: {
         '/main': (context) => const MainNavigation(),
         '/home': (context) => const MainNavigation(),
         '/homepage': (context) => const MainNavigation(),
         '/login': (context) => const LoginPage(),
+        '/register': (context) => const RegisterPage(),
         '/splash': (context) => const SplashPage(),
       },
     );
