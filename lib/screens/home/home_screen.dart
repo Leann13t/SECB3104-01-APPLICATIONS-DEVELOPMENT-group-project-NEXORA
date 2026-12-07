@@ -444,15 +444,19 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 const Icon(Icons.map_rounded, size: 20),
                 const SizedBox(width: 8),
-                Text(
-                  'Explore Cultural Map',
-                  style: GoogleFonts.fredoka(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.darkBrown,
+                Expanded(
+                  child: Text(
+                    'Explore Cultural Map',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.fredoka(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.darkBrown,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -644,14 +648,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          'Cultural Hunt Progress',
-                          style: GoogleFonts.fredoka(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.darkBrown,
+                        Expanded(
+                          child: Text(
+                            'Cultural Hunt Progress',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.fredoka(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.darkBrown,
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 6),
                         Text(
                           '$collected / $total Found',
                           style: GoogleFonts.nunito(
