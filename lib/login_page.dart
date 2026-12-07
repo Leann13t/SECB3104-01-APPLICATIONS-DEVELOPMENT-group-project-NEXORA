@@ -241,18 +241,6 @@ class _LoginPageState extends State<LoginPage> {
 
                           const SizedBox(height: 4),
 
-                          Text(
-                            'Sign in to explore Sarawak cultural gems & collect creatures',
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.nunito(
-                              color: AppColors.secondaryText,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-
-                          const SizedBox(height: 28),
-
                           // Email or Phone Field
                           _buildInputSection(
                             label: 'Email or phone number',
