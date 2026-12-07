@@ -4,7 +4,8 @@ enum CulturalCategory {
   food,
   heritage,
   murals,
-  crafts;
+  crafts,
+  other;
 
   String get label {
     switch (this) {
@@ -16,6 +17,8 @@ enum CulturalCategory {
         return 'Murals';
       case CulturalCategory.crafts:
         return 'Crafts';
+      case CulturalCategory.other:
+        return 'Other';
     }
   }
 
@@ -29,6 +32,8 @@ enum CulturalCategory {
         return Icons.palette_rounded;
       case CulturalCategory.crafts:
         return Icons.shopping_basket_rounded;
+      case CulturalCategory.other:
+        return Icons.workspace_premium_rounded;
     }
   }
 
@@ -42,6 +47,8 @@ enum CulturalCategory {
         return const Color(0xFFF3EBFF);
       case CulturalCategory.crafts:
         return const Color(0xFFFFF6DF);
+      case CulturalCategory.other:
+        return const Color(0xFFFFF0D1);
     }
   }
 
@@ -55,6 +62,8 @@ enum CulturalCategory {
         return const Color(0xFF9F72D9);
       case CulturalCategory.crafts:
         return const Color(0xFFE2B248);
+      case CulturalCategory.other:
+       return const Color(0xFFD9B36C);
     }
   }
 
@@ -67,6 +76,8 @@ enum CulturalCategory {
       case CulturalCategory.murals:
         return const Color(0xFF5A3194);
       case CulturalCategory.crafts:
+        return const Color(0xFF8C6409);
+      case CulturalCategory.other:
         return const Color(0xFF8C6409);
     }
   }

@@ -313,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Category Shortcuts (Food, Heritage, Murals, Crafts)
+  // 3. Category Shortcuts (Food, Heritage, Murals, Crafts,Other)
   // ---------------------------------------------------------------------------
   Widget _buildCategoryShortcuts() {
     return Padding(
@@ -347,71 +347,78 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: CulturalCategory.values.map((category) {
-              final bool isSelected = _selectedCategory == category;
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _selectedCategory = isSelected ? null : category;
-                      });
-                    },
-                    child: Column(
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          height: 64,
-                          decoration: BoxDecoration(
-                            color: category.color,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: isSelected
-                                  ? AppColors.primaryTeal
-                                  : AppColors.cardOutline,
-                              width: isSelected ? 2.2 : 1.6,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: isSelected
-                                    ? AppColors.primaryTeal
-                                    : AppColors.cardShadow,
-                                offset: const Offset(0, 3),
-                                blurRadius: 0,
-                              ),
-                            ],
-                          ),
-                          child: Center(
-                            child: Icon(
-                              category.icon,
-                              size: 28,
-                              color: category.textColor,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          category.label,
-                          style: GoogleFonts.fredoka(
-                            fontSize: 13,
-                            fontWeight: isSelected
-                                ? FontWeight.w700
-                                : FontWeight.w600,
-                            color: isSelected
-                                ? AppColors.primaryTeal
-                                : AppColors.darkBrown,
-                          ),
-                        ),
-                      ],
+
+Row(
+  children: [
+    // Original four shortcuts
+    ...CulturalCategory.values.map((category) {
+      final bool isSelected = _selectedCategory == category;
+
+      return Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: GestureDetector(
+            onTap: () {
+              setState(() {
+                _selectedCategory =
+                    isSelected ? null : category;
+              });
+            },
+            child: Column(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: category.color,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: isSelected
+                          ? AppColors.primaryTeal
+                          : AppColors.cardOutline,
+                      width: isSelected ? 2.2 : 1.6,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: isSelected
+                            ? AppColors.primaryTeal
+                            : AppColors.cardShadow,
+                        offset: const Offset(0, 3),
+                        blurRadius: 0,
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: Icon(
+                      category.icon,
+                      size: 28,
+                      color: category.textColor,
                     ),
                   ),
                 ),
-              );
-            }).toList(),
+                const SizedBox(height: 6),
+                Text(
+                  category.label,
+                  style: GoogleFonts.fredoka(
+                    fontSize: 13,
+                    fontWeight: isSelected
+                        ? FontWeight.w700
+                        : FontWeight.w600,
+                    color: isSelected
+                        ? AppColors.primaryTeal
+                        : AppColors.darkBrown,
+                  ),
+                ),
+              ],
+            ),
           ),
+        ),
+      );
+    }),
+
+  ],
+),
+
         ],
       ),
     );

@@ -521,10 +521,7 @@ class _LoginPageState extends State<LoginPage> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: const Color(0xFF90BFCE),
-              width: 1.8,
-            ),
+            border: Border.all(color: const Color(0xFF90BFCE), width: 1.8),
             boxShadow: const [
               BoxShadow(
                 color: Color(0xFFC9E6ED),
@@ -537,11 +534,7 @@ class _LoginPageState extends State<LoginPage> {
             children: [
               const SizedBox(width: 12),
 
-              Icon(
-                icon,
-                size: 18,
-                color: const Color(0xFF7A6F68),
-              ),
+              Icon(icon, size: 18, color: const Color(0xFF7A6F68)),
 
               const SizedBox(width: 10),
 
@@ -569,9 +562,7 @@ class _LoginPageState extends State<LoginPage> {
                     focusedErrorBorder: InputBorder.none,
                     filled: false,
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                    ),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                 ),
               ),
@@ -595,5 +586,4 @@ class _LoginPageState extends State<LoginPage> {
       ],
     );
   }
-
 }
