@@ -36,7 +36,7 @@ class CulturalCreature {
   final double latitude;
   final double longitude;
   final CreatureRarity rarity;
-  final String imageUrl; // Empty image link: ready for insert image!
+  final String imageUrl;   // Empty image link: ready for insert image!
   final String imageAsset; // Empty asset path: ready for insert image!
   final bool isCollected;
   final DateTime? collectedAt;
@@ -52,15 +52,14 @@ class CulturalCreature {
     required this.latitude,
     required this.longitude,
     required this.rarity,
-    this.imageUrl = '', // Empty image link
+    this.imageUrl = '',   // Empty image link
     this.imageAsset = '', // Empty asset path
     this.isCollected = false,
     this.collectedAt,
     required this.lore,
   });
 
-  bool get hasCustomImage =>
-      imageUrl.trim().isNotEmpty || imageAsset.trim().isNotEmpty;
+  bool get hasCustomImage => imageUrl.trim().isNotEmpty || imageAsset.trim().isNotEmpty;
 
   CulturalCreature copyWith({
     String? id,
@@ -144,8 +143,7 @@ class CulturalCreature {
     };
   }
 
-  static List<CulturalCreature> get placeholderCreatures =>
-      curatedGlobalCreatures;
+  static List<CulturalCreature> get placeholderCreatures => curatedGlobalCreatures;
 
   // Curated global Hunt collectibles with empty image links ready for user image insertion
   // (Zero emojis!)
@@ -163,7 +161,8 @@ class CulturalCreature {
       imageUrl: '', // Empty image link
       imageAsset: '',
       isCollected: true,
-      lore: 'Inspired by traditional fish-shaped waffle cakes filled with sweet red bean paste. Legend says holding one brings prosperity and warm river breezes.',
+      lore:
+          'Inspired by traditional fish-shaped waffle cakes filled with sweet red bean paste. Legend says holding one brings prosperity and warm river breezes.',
     ),
     const CulturalCreature(
       id: 'c_maneki',
@@ -178,7 +177,8 @@ class CulturalCreature {
       imageUrl: '', // Empty image link
       imageAsset: '',
       isCollected: true,
-      lore: 'A beloved beckoning feline carrying a Sakura fan and golden bell, celebrated since the 17th century for guiding travelers and blessing homes with good fortune.',
+      lore:
+          'A beloved beckoning feline carrying a Sakura fan and golden bell, celebrated since the 17th century for guiding travelers and blessing homes with good fortune.',
     ),
     const CulturalCreature(
       id: 'c_burger',
@@ -193,7 +193,8 @@ class CulturalCreature {
       imageUrl: '', // Empty image link
       imageAsset: '',
       isCollected: true,
-      lore: 'Wearing a miniature Stetson hat amidst desert sagebrush, this cheery wanderer honors classic roadside drive-ins and open road explorer heritage.',
+      lore:
+          'Wearing a miniature Stetson hat amidst desert sagebrush, this cheery wanderer honors classic roadside drive-ins and open road explorer heritage.',
     ),
     const CulturalCreature(
       id: 'c_bao',
@@ -208,7 +209,8 @@ class CulturalCreature {
       imageUrl: '', // Empty image link
       imageAsset: '',
       isCollected: true,
-      lore: 'Peeking out from aromatic woven bamboo steamers, Bao Bao embodies familial warmth and festival reunion feasts celebrated under glowing red lanterns.',
+      lore:
+          'Peeking out from aromatic woven bamboo steamers, Bao Bao embodies familial warmth and festival reunion feasts celebrated under glowing red lanterns.',
     ),
     const CulturalCreature(
       id: 'c_elephant',
@@ -223,7 +225,8 @@ class CulturalCreature {
       imageUrl: '', // Empty image link
       imageAsset: '',
       isCollected: true,
-      lore: 'Adorned in ornate gold filigree and fresh lotus blossoms, Chang symbolizes wisdom, royal peace, and spiritual guardian blessings along the Chao Phraya River.',
+      lore:
+          'Adorned in ornate gold filigree and fresh lotus blossoms, Chang symbolizes wisdom, royal peace, and spiritual guardian blessings along the Chao Phraya River.',
     ),
     const CulturalCreature(
       id: 'c_owl',
@@ -238,7 +241,8 @@ class CulturalCreature {
       imageUrl: '', // Empty image link
       imageAsset: '',
       isCollected: true,
-      lore: 'Crowned with olive laurels above ancient marble columns, this solemn little owl accompanied philosophers through classical dialogues on democracy and truth.',
+      lore:
+          'Crowned with olive laurels above ancient marble columns, this solemn little owl accompanied philosophers through classical dialogues on democracy and truth.',
     ),
     const CulturalCreature(
       id: 'c_nandi',
@@ -253,7 +257,8 @@ class CulturalCreature {
       imageUrl: '', // Empty image link
       imageAsset: '',
       isCollected: false,
-      lore: 'Carved from timeless granite and garlanded in marigolds, this noble bull guardian protects sacred shrines and blesses travelers with steadfast devotion.',
+      lore:
+          'Carved from timeless granite and garlanded in marigolds, this noble bull guardian protects sacred shrines and blesses travelers with steadfast devotion.',
     ),
     const CulturalCreature(
       id: 'c_moose',
@@ -268,7 +273,8 @@ class CulturalCreature {
       imageUrl: '', // Empty image link
       imageAsset: '',
       isCollected: false,
-      lore: 'Roaming deep pine needles and snowmelt streams, the gentle Timber Moose embodies northern resilience and quiet harmony with primeval wilderness.',
+      lore:
+          'Roaming deep pine needles and snowmelt streams, the gentle Timber Moose embodies northern resilience and quiet harmony with primeval wilderness.',
     ),
     const CulturalCreature(
       id: 'c_hornbill',
@@ -283,7 +289,8 @@ class CulturalCreature {
       imageUrl: '', // Empty image link
       imageAsset: '',
       isCollected: false,
-      lore: 'Known as the Rhinoceros Hornbill, this sacred bird bridges earthly river life with the heavens, depicted in ancestral Kenyah and Iban woodcarvings.',
+      lore:
+          'Known as the Rhinoceros Hornbill, this sacred bird bridges earthly river life with the heavens, depicted in ancestral Kenyah and Iban woodcarvings.',
     ),
     const CulturalCreature(
       id: 'c_croissant',
@@ -298,7 +305,8 @@ class CulturalCreature {
       imageUrl: '', // Empty image link
       imageAsset: '',
       isCollected: false,
-      lore: 'Laminated with French churned butter and baked to a golden crescent curve, this joyful spirit celebrates café morning culture and cobblestone strolls.',
+      lore:
+          'Laminated with French churned butter and baked to a golden crescent curve, this joyful spirit celebrates café morning culture and cobblestone strolls.',
     ),
   ];
 }
