@@ -35,10 +35,7 @@ class _MainNavigationState extends State<MainNavigation> {
 
     return Scaffold(
       extendBody: true, // Allows body content to scroll behind floating nav bar
-      body: IndexedStack(
-      index: _currentIndex,
-      children: screens,
-      ),
+      body: IndexedStack(index: _currentIndex, children: screens),
       bottomNavigationBar: SafeArea(
         top: false,
         minimum: const EdgeInsets.only(bottom: 8),
