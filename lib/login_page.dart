@@ -1,14 +1,19 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/theme/app_colors.dart';
+import 'core/widgets/auth_widgets.dart';
+import 'viewmodels/auth_viewmodel.dart';
 
+/// Login screen (View). All logic lives in [AuthViewModel].
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key, this.viewModel});
+
+  /// Optional injected ViewModel (useful for tests).
+  final AuthViewModel? viewModel;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -17,27 +22,28 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
-  bool _obscurePassword = true;
-  bool _isLoading = false;
-  bool _isGoogleLoading = false;
+  late final AuthViewModel _viewModel;
   StreamSubscription<AuthState>? _authSubscription;
-
-  void _navigateToHome() {
-    if (!mounted) return;
-    Navigator.pushNamedAndRemoveUntil(context, '/main', (route) => false);
-  }
+  bool _obscurePassword = true;
+  bool _awaitingGoogle = false;
 
   @override
   void initState() {
     super.initState();
-    _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((
-      data,
-    ) {
-      final session = data.session;
-      if (session != null && mounted) {
-        _navigateToHome();
-      }
-    });
+    _viewModel = widget.viewModel ?? AuthViewModel();
+    // Google sign-in on mobile finishes in the browser; the session then
+    // arrives here once the app is reopened via the redirect link.
+    _authSubscription = _viewModel.authStateChanges.listen(
+      (state) {
+        if (_awaitingGoogle &&
+            state.event == AuthChangeEvent.signedIn &&
+            state.session != null) {
+          _awaitingGoogle = false;
+          _goToHome();
+        }
+      },
+      onError: (Object e) => debugPrint('Auth state error: $e'),
+    );
   }
 
   @override
@@ -45,97 +51,68 @@ class _LoginPageState extends State<LoginPage> {
     _authSubscription?.cancel();
     _emailController.dispose();
     _passwordController.dispose();
+    if (widget.viewModel == null) _viewModel.dispose();
     super.dispose();
   }
 
-  Future<void> _handleGoogleSignIn() async {
-    setState(() => _isGoogleLoading = true);
-    try {
-      await Supabase.instance.client.auth.signInWithOAuth(
-        OAuthProvider.google,
-        redirectTo: kIsWeb ? null : 'io.supabase.nexora://login-callback',
-      );
+  void _goToHome() {
+    if (!mounted) return;
+    Navigator.pushNamedAndRemoveUntil(context, '/main', (route) => false);
+  }
 
-      // On web or if session is already active
-      if (Supabase.instance.client.auth.currentSession != null && mounted) {
-        _navigateToHome();
-        return;
-      }
-    } catch (e) {
-      debugPrint('Google Sign-In notice: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Google Sign-In: $e (Entering as Guest)'),
-            backgroundColor: AppColors.primary,
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
-      _navigateToHome();
-    } finally {
-      if (mounted) {
-        setState(() => _isGoogleLoading = false);
-      }
-    }
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppColors.primary,
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 
   Future<void> _handleLogin() async {
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
-
-    setState(() => _isLoading = true);
-
-    if (email.isNotEmpty && password.isNotEmpty) {
-      try {
-        final response = await Supabase.instance.client.auth.signInWithPassword(
-          email: email,
-          password: password,
-        );
-
-        if (response.user != null && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Welcome back, ${response.user?.email ?? "Explorer"}!',
-              ),
-              backgroundColor: AppColors.primary,
-              duration: const Duration(seconds: 1),
-            ),
-          );
-          _navigateToHome();
-          return;
-        }
-      } catch (e) {
-        debugPrint('Supabase login notice: $e');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Notice: $e (Entering as Guest Explorer)'),
-              backgroundColor: AppColors.primary,
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
-      } finally {
-        if (mounted) {
-          setState(() => _isLoading = false);
-        }
-      }
-    } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Entering LoraGuide as Guest Explorer...'),
-            backgroundColor: AppColors.primary,
-            duration: Duration(seconds: 1),
-          ),
-        );
-        setState(() => _isLoading = false);
-      }
+    FocusScope.of(context).unfocus();
+    final ok = await _viewModel.login(
+      email: _emailController.text.trim(),
+      password: _passwordController.text,
+    );
+    if (ok && mounted) {
+      _showSnack('Welcome back, Explorer!');
+      _goToHome();
     }
+  }
 
-    _navigateToHome();
+  Future<void> _handleForgotPassword() async {
+    final ok = await _viewModel.sendPasswordReset(_emailController.text.trim());
+    if (ok && mounted) {
+      _showSnack('Password reset link sent. Check your email.');
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    _awaitingGoogle = true;
+    final ok = await _viewModel.signInWithGoogle();
+    if (!ok) _awaitingGoogle = false;
+  }
+
+  Future<void> _openRegister() async {
+    _viewModel.clearError();
+    final registeredEmail = await Navigator.pushNamed(context, '/register');
+    // Register returns the email when the user still has to confirm it.
+    if (registeredEmail is String && mounted) {
+      _emailController.text = registeredEmail;
+      _passwordController.clear();
+    }
+  }
+
+  void _goBack() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacementNamed(context, '/splash');
+    }
   }
 
   @override
@@ -145,308 +122,244 @@ class _LoginPageState extends State<LoginPage> {
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.white, Color(0xFFE8FAF6), Color(0xFFFFF9F0)],
+        decoration: authBackgroundDecoration,
+        child: SafeArea(
+          child: ListenableBuilder(
+            listenable: _viewModel,
+            builder: (context, _) => _buildContent(context),
           ),
         ),
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                  child: IntrinsicHeight(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 16,
+      ),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
+    final error = _viewModel.errorMessage;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: IntrinsicHeight(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 16,
+                ),
+                child: AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: AuthBackButton(onTap: _goBack),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          // Top Bar: Back Button
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: GestureDetector(
-                              onTap: () {
-                                if (Navigator.canPop(context)) {
-                                  Navigator.pop(context);
-                                } else {
-                                  Navigator.pushReplacementNamed(
-                                    context,
-                                    '/splash',
-                                  );
-                                }
-                              },
-                              child: Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppColors.darkBrown,
-                                    width: 1.8,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0xFFD6CBC3),
-                                      offset: Offset(0, 3),
-                                      blurRadius: 0,
-                                    ),
-                                  ],
-                                ),
-                                child: const Icon(
-                                  Icons.arrow_back_rounded,
-                                  size: 20,
-                                  color: AppColors.darkBrown,
-                                ),
-                              ),
-                            ),
+
+                      const SizedBox(height: 12),
+
+                      SizedBox(
+                        width: 160,
+                        height: 150,
+                        child: Image.asset(
+                          'assets/images/loraguide_logo.png',
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const Icon(
+                            Icons.explore_rounded,
+                            size: 70,
+                            color: AppColors.primary,
                           ),
+                        ),
+                      ),
 
-                          const SizedBox(height: 12),
+                      const SizedBox(height: 10),
 
-                          // Logo
-                          SizedBox(
-                            width: 160,
-                            height: 150,
-                            child: Image.asset(
-                              'assets/images/loraguide_logo.png',
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, _, _) => const Icon(
-                                Icons.explore_rounded,
-                                size: 70,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ),
+                      Text(
+                        'Welcome to LoraGuide',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.fredoka(
+                          color: AppColors.primary,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
 
-                          const SizedBox(height: 10),
+                      const SizedBox(height: 20),
 
-                          // Welcome Heading
-                          Text(
-                            'Welcome to LoraGuide',
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.fredoka(
-                              color: AppColors.primary,
-                              fontSize: 28,
+                      if (error != null) ...[
+                        AuthErrorBanner(message: error),
+                        const SizedBox(height: 14),
+                      ],
+
+                      AuthTextField(
+                        label: 'Email',
+                        hint: 'Enter your email',
+                        controller: _emailController,
+                        icon: Icons.mail_outline_rounded,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.email],
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      AuthTextField(
+                        label: 'Password',
+                        hint: '••••••••',
+                        controller: _passwordController,
+                        icon: Icons.lock_outline_rounded,
+                        isPassword: true,
+                        obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.done,
+                        autofillHints: const [AutofillHints.password],
+                        onSubmitted: (_) => _handleLogin(),
+                        onToggleVisibility: () {
+                          setState(() => _obscurePassword = !_obscurePassword);
+                        },
+                      ),
+
+                      const SizedBox(height: 8),
+
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: GestureDetector(
+                          onTap: _viewModel.isBusy
+                              ? null
+                              : _handleForgotPassword,
+                          child: Text(
+                            'Forgot password?',
+                            style: GoogleFonts.nunito(
+                              color: const Color(0xFF6E5F57),
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
+                        ),
+                      ),
 
-                          const SizedBox(height: 4),
+                      const SizedBox(height: 22),
 
-                          // Email or Phone Field
-                          _buildInputSection(
-                            label: 'Email or phone number',
-                            hint: 'Enter your email or phone',
-                            controller: _emailController,
-                            icon: Icons.mail_outline_rounded,
-                            keyboardType: TextInputType.emailAddress,
-                          ),
+                      AuthPrimaryButton(
+                        label: 'Log In',
+                        isLoading: _viewModel.isLoading,
+                        onTap: _viewModel.isBusy ? null : _handleLogin,
+                      ),
 
-                          const SizedBox(height: 16),
+                      const SizedBox(height: 20),
 
-                          // Password Field
-                          _buildInputSection(
-                            label: 'Password',
-                            hint: '••••••••',
-                            controller: _passwordController,
-                            icon: Icons.lock_outline_rounded,
-                            isPassword: true,
-                            obscureText: _obscurePassword,
-                            onToggleVisibility: () {
-                              setState(() {
-                                _obscurePassword = !_obscurePassword;
-                              });
-                            },
-                          ),
+                      _buildDivider(),
 
-                          const SizedBox(height: 8),
+                      const SizedBox(height: 18),
 
-                          // Forgot Password
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: GestureDetector(
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Password reset email sent to your address.',
-                                    ),
-                                    backgroundColor: AppColors.primary,
-                                  ),
-                                );
-                              },
-                              child: Text(
-                                'Forgot password?',
-                                style: GoogleFonts.nunito(
-                                  color: const Color(0xFF6E5F57),
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ),
+                      _buildGoogleButton(),
 
-                          const SizedBox(height: 22),
+                      const Spacer(),
 
-                          // Teal "Log In" Button
-                          GestureDetector(
-                            onTap: _isLoading ? null : _handleLogin,
-                            child: Container(
-                              width: double.infinity,
-                              height: 52,
-                              decoration: BoxDecoration(
-                                color: AppColors.primary,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: const Color(0xFF336E67),
-                                  width: 2,
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0xFF336E67),
-                                    offset: Offset(0, 4),
-                                    blurRadius: 0,
-                                  ),
-                                ],
-                              ),
-                              child: Center(
-                                child: _isLoading
-                                    ? const SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.5,
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                                Colors.white,
-                                              ),
-                                        ),
-                                      )
-                                    : Text(
-                                        'Log In',
-                                        style: GoogleFonts.fredoka(
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                              ),
-                            ),
-                          ),
+                      const SizedBox(height: 16),
 
-                          const SizedBox(height: 20),
+                      _buildFooter(),
 
-                          // Divider
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Divider(
-                                  color: Color(0xFFC7BCB2),
-                                  thickness: 1.2,
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                child: Text(
-                                  'or continue with',
-                                  style: GoogleFonts.nunito(
-                                    color: AppColors.secondaryText,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              const Expanded(
-                                child: Divider(
-                                  color: Color(0xFFC7BCB2),
-                                  thickness: 1.2,
-                                ),
-                              ),
-                            ],
-                          ),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
-                          const SizedBox(height: 18),
+  Widget _buildDivider() {
+    return Row(
+      children: [
+        const Expanded(
+          child: Divider(color: Color(0xFFC7BCB2), thickness: 1.2),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text(
+            'or continue with',
+            style: GoogleFonts.nunito(
+              color: AppColors.secondaryText,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        const Expanded(
+          child: Divider(color: Color(0xFFC7BCB2), thickness: 1.2),
+        ),
+      ],
+    );
+  }
 
-                          // Google Sign-In Button
-                          GestureDetector(
-                            onTap: _isGoogleLoading
-                                ? null
-                                : _handleGoogleSignIn,
-                            child: Container(
-                              width: double.infinity,
-                              height: 50,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: AppColors.darkBrown,
-                                  width: 1.8,
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0xFFD6CBC3),
-                                    offset: Offset(0, 3),
-                                    blurRadius: 0,
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  if (_isGoogleLoading)
-                                    const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        valueColor: AlwaysStoppedAnimation(
-                                          AppColors.primary,
-                                        ),
-                                      ),
-                                    )
-                                  else ...[
-                                    Container(
-                                      width: 24,
-                                      height: 24,
-                                      decoration: const BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: Color(0xFFF1F3F4),
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          'G',
-                                          style: GoogleFonts.fredoka(
-                                            color: const Color(0xFF4285F4),
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 16,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      'Continue with Google',
-                                      style: GoogleFonts.fredoka(
-                                        color: AppColors.darkBrown,
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
+  Widget _buildGoogleButton() {
+    return GestureDetector(
+      onTap: _viewModel.isBusy ? null : _handleGoogleSignIn,
+      child: Container(
+        width: double.infinity,
+        height: 50,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.darkBrown, width: 1.8),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0xFFD6CBC3),
+              offset: Offset(0, 3),
+              blurRadius: 0,
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (_viewModel.isGoogleLoading)
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation(AppColors.primary),
+                ),
+              )
+            else ...[
+              Container(
+                width: 24,
+                height: 24,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(0xFFF1F3F4),
+                ),
+                child: Center(
+                  child: Text(
+                    'G',
+                    style: GoogleFonts.fredoka(
+                      color: const Color(0xFF4285F4),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'Continue with Google',
+                style: GoogleFonts.fredoka(
+                  color: AppColors.darkBrown,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
                           const Spacer(),
 
@@ -521,7 +434,10 @@ class _LoginPageState extends State<LoginPage> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF90BFCE), width: 1.8),
+            border: Border.all(
+              color: const Color(0xFF90BFCE),
+              width: 1.8,
+            ),
             boxShadow: const [
               BoxShadow(
                 color: Color(0xFFC9E6ED),
@@ -534,7 +450,11 @@ class _LoginPageState extends State<LoginPage> {
             children: [
               const SizedBox(width: 12),
 
-              Icon(icon, size: 18, color: const Color(0xFF7A6F68)),
+              Icon(
+                icon,
+                size: 18,
+                color: const Color(0xFF7A6F68),
+              ),
 
               const SizedBox(width: 10),
 
@@ -562,7 +482,9 @@ class _LoginPageState extends State<LoginPage> {
                     focusedErrorBorder: InputBorder.none,
                     filled: false,
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(
+                      vertical: 12,
+                    ),
                   ),
                 ),
               ),
