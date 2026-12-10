@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/models/discovery_model.dart';
+import '../../core/models/progress_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../viewmodels/app_data.dart';
+import '../upload/upload_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -14,85 +18,296 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
-  bool _isGirlAvatar = true;
+class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
+  bool get _isSignedIn => appData.discoveries.isSignedIn;
 
-  // User cultural place contributions (clearly marked placeholder data for demo)
-  final List<Map<String, dynamic>> _mySubmissions = [
-    {
-      'title': 'Colosseum Ancient Arch',
-      'category': CulturalCategory.heritage,
-      'location': 'Piazza del Colosseo, Rome',
-      'status': 'Approved',
-      'xp': '+50 XP',
-      'date': 'Yesterday',
-    },
-    {
-      'title': 'Ah Huat Clay-Oven Kompia',
-      'category': CulturalCategory.food,
-      'location': 'Market Road, Sibu',
-      'status': 'Approved',
-      'xp': '+50 XP',
-      'date': '3 days ago',
-    },
-    {
-      'title': 'Shoreditch Brick Lane Murals',
-      'category': CulturalCategory.murals,
-      'location': 'Brick Lane, London',
-      'status': 'Pending Review',
-      'xp': 'Pending',
-      'date': 'Just now',
-    },
-  ];
+  /// XP, level and badges calculated from this user's real activity.
+  ExplorerProgress get _progress => appData.progress;
+  List<Map<String, dynamic>> get _badges => _progress.badges;
 
-  // Contributor Badges
-  final List<Map<String, dynamic>> _badges = [
-    {
-      'name': 'Heritage Scout',
-      'icon': Icons.account_balance_rounded,
-      'category': 'Heritage',
-      'status': 'Unlocked',
-      'desc': 'Discovered 3 historical landmarks in Sarawak.',
-      'bg': Color(0xFFD4F6E6),
-      'border': Color(0xFF2E856E),
-    },
-    {
-      'name': 'Street Foodie',
-      'icon': Icons.restaurant_rounded,
-      'category': 'Food',
-      'status': 'Unlocked',
-      'desc': 'Explored 3 traditional Sarawak food spots.',
-      'bg': Color(0xFFD8F2FF),
-      'border': Color(0xFF78B9CB),
-    },
-    {
-      'name': 'Mural Hunter',
-      'icon': Icons.palette_rounded,
-      'category': 'Murals',
-      'status': 'Unlocked',
-      'desc': 'Cataloged 2 vibrant community street murals.',
-      'bg': Color(0xFFFFE0ED),
-      'border': Color(0xFFD98BA8),
-    },
-    {
-      'name': 'Craft Apprentice',
-      'icon': Icons.shopping_basket_rounded,
-      'category': 'Crafts',
-      'status': 'In Progress (2/3)',
-      'desc': 'Visit 3 indigenous craft and weaving workshops.',
-      'bg': Color(0xFFFFF0D1),
-      'border': Color(0xFFE2C46E),
-    },
-    {
-      'name': 'Master Curator',
-      'icon': Icons.workspace_premium_rounded,
-      'category': 'Curator',
-      'status': 'Locked',
-      'desc': 'Submit 5 community-approved cultural gems.',
-      'bg': Color(0xFFF3ECE0),
-      'border': Color(0xFFB5ACA2),
-    },
-  ];
+  // ---------------------------------------------------------------------------
+  // Actions
+  // ---------------------------------------------------------------------------
+
+  void _showSnack(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: isError ? AppColors.coral : AppColors.primary,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  Future<void> _changeAvatar() async {
+    if (!_isSignedIn) {
+      Navigator.pushNamed(context, '/login');
+      return;
+    }
+    final XFile? file;
+    try {
+      file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 600,
+        maxHeight: 600,
+        imageQuality: 85,
+      );
+    } catch (e) {
+      _showSnack('Unable to open your gallery.', isError: true);
+      return;
+    }
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    if (bytes.lengthInBytes > 5 * 1024 * 1024) {
+      _showSnack('Please choose a photo under 5 MB.', isError: true);
+      return;
+    }
+    final profile = appData.profile;
+    final ok = await profile.updateAvatar(bytes);
+    if (!mounted) return;
+    _showSnack(
+      ok ? 'Profile photo updated.' : (profile.lastError ?? 'Upload failed.'),
+      isError: !ok,
+    );
+  }
+
+  Future<void> _openEditProfile() async {
+    final current = appData.profile.profile;
+    if (current == null) {
+      Navigator.pushNamed(context, '/login');
+      return;
+    }
+    final nameController = TextEditingController(text: current.username);
+    final bioController = TextEditingController(text: current.bio ?? '');
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFFFFF9F0),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => ListenableBuilder(
+        listenable: appData.profile,
+        builder: (ctx, _) {
+          final vm = appData.profile;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              20,
+              20,
+              20 + MediaQuery.of(ctx).viewInsets.bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Edit Profile',
+                  style: GoogleFonts.fredoka(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkBrown,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: nameController,
+                  maxLength: 20,
+                  decoration: const InputDecoration(
+                    labelText: 'Username',
+                    helperText: '3-20 letters, numbers, _ or .',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: bioController,
+                  maxLength: 160,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Bio',
+                    hintText: 'Tell other explorers about yourself',
+                  ),
+                ),
+                if (vm.lastError != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    vm.lastError!,
+                    style: GoogleFonts.nunito(
+                      color: const Color(0xFFB4483A),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton(
+                    onPressed: vm.isSaving
+                        ? null
+                        : () async {
+                            final newName = nameController.text.trim();
+                            final ok = await vm.updateDetails(
+                              username: newName,
+                              bio: bioController.text.trim(),
+                            );
+                            if (!ok || !ctx.mounted) return;
+                            if (newName != current.username) {
+                              await appData.discoveries.renameContributor(
+                                newName,
+                              );
+                            }
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            _showSnack('Profile saved.');
+                          },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: vm.isSaving
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.4,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            'Save',
+                            style: GoogleFonts.fredoka(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16,
+                            ),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    nameController.dispose();
+    bioController.dispose();
+  }
+
+  Future<void> _editDiscovery(Discovery discovery) async {
+    await Navigator.push<Discovery>(
+      context,
+      MaterialPageRoute(builder: (_) => UploadScreen(editing: discovery)),
+    );
+  }
+
+  Future<void> _confirmDelete(Discovery discovery) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9F0),
+        title: Text(
+          'Delete this discovery?',
+          style: GoogleFonts.fredoka(fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          '"${discovery.title}" and its photo will be permanently removed.',
+          style: GoogleFonts.nunito(fontWeight: FontWeight.w600),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Delete',
+              style: TextStyle(color: Color(0xFFB4483A)),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final discoveries = appData.discoveries;
+    final ok = await discoveries.delete(discovery);
+    if (!mounted) return;
+    _showSnack(
+      ok
+          ? 'Deleted "${discovery.title}".'
+          : (discoveries.lastError ?? 'Could not delete.'),
+      isError: !ok,
+    );
+  }
+
+  void _showContributionActions(Discovery discovery) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFFFFF9F0),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(
+                discovery.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.fredoka(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                discovery.isApproved ? 'Approved' : 'In Review',
+                style: GoogleFonts.nunito(),
+              ),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.edit_rounded),
+              title: const Text('Edit'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _editDiscovery(discovery);
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.delete_outline_rounded,
+                color: Color(0xFFB4483A),
+              ),
+              title: const Text(
+                'Delete',
+                style: TextStyle(color: Color(0xFFB4483A)),
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                _confirmDelete(discovery);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _timeAgo(DateTime? time) {
+    if (time == null) return '';
+    final diff = DateTime.now().difference(time.toLocal());
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inHours < 1) return '${diff.inMinutes} min ago';
+    if (diff.inDays < 1) return '${diff.inHours} h ago';
+    if (diff.inDays == 1) return 'Yesterday';
+    if (diff.inDays < 30) return '${diff.inDays} days ago';
+    return '${time.day}/${time.month}/${time.year}';
+  }
 
   Future<void> _handleSignOut() async {
     try {
@@ -203,57 +418,67 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final userEmail =
-        Supabase.instance.client.auth.currentUser?.email ??
-        'explorer@loraguide.my';
+        appData.profile.profile?.email ?? 'Log in to save your progress';
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.only(bottom: 110),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 12),
+        child: RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: appData.refresh,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            padding: const EdgeInsets.only(bottom: 110),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 12),
 
-                // 1. Top Header with Settings & Log out
-                _buildHeader(),
+                  // 1. Top Header with Settings & Log out
+                  _buildHeader(),
 
-                const SizedBox(height: 16),
+                  const SizedBox(height: 16),
 
-                // 2. Profile Card with Avatar Toggle
-                _buildProfileCard(userEmail),
+                  // 2. Profile Card with Avatar Toggle
+                  _buildProfileCard(userEmail),
 
-                const SizedBox(height: 18),
+                  const SizedBox(height: 18),
 
-                // 3. Quick Stats Metric Cards (3 Cards Row)
-                _buildStatsRow(),
+                  // 3. Quick Stats Metric Cards (3 Cards Row)
+                  _buildStatsRow(),
 
-                const SizedBox(height: 22),
+                  const SizedBox(height: 22),
 
-                // 4. Contributor Badges Section
-                _buildContributorBadgesSection(),
+                  // 4. Contributor Badges Section
+                  _buildContributorBadgesSection(),
 
-                const SizedBox(height: 22),
+                  const SizedBox(height: 22),
 
-                // 5. My Contributions Feed (Tabs & List)
-                _buildContributionsSection(),
+                  // 5. My Contributions Feed (Tabs & List)
+                  _buildContributionsSection(),
 
-                const SizedBox(height: 22),
+                  const SizedBox(height: 22),
 
-                // 6. About Project & Group Info
-                _buildProjectInfoCard(),
+                  // 6. Saved (bookmarked) gems
+                  _buildSavedSection(),
 
-                const SizedBox(height: 22),
+                  const SizedBox(height: 22),
 
-                // 7. Logout Button
-                _buildLogoutButton(),
+                  // 6. About Project & Group Info
+                  _buildProjectInfoCard(),
 
-                const SizedBox(height: 20),
-              ],
+                  const SizedBox(height: 22),
+
+                  // 7. Logout Button (or Log In for guests)
+                  _buildLogoutButton(),
+
+                  const SizedBox(height: 20),
+                ],
+              ),
             ),
           ),
         ),
@@ -291,15 +516,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
         GestureDetector(
-          onTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Settings: Notifications & Sync are active.'),
-                backgroundColor: AppColors.primary,
-                duration: Duration(seconds: 1),
-              ),
-            );
-          },
+          onTap: _openEditProfile,
           child: Container(
             width: 42,
             height: 42,
@@ -359,18 +576,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             children: [
               // Avatar with click-to-switch indicator
               GestureDetector(
-                onTap: () {
-                  setState(() => _isGirlAvatar = !_isGirlAvatar);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Switched avatar to ${_isGirlAvatar ? "Explorer Hana" : "Explorer Alex"}!',
-                      ),
-                      backgroundColor: AppColors.primary,
-                      duration: const Duration(seconds: 1),
-                    ),
-                  );
-                },
+                onTap: _changeAvatar,
                 child: Stack(
                   children: [
                     Container(
@@ -392,17 +598,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                       child: ClipOval(
-                        child: Image.asset(
-                          _isGirlAvatar
-                              ? 'assets/icons/girl_avatar.png'
-                              : 'assets/icons/boy_avatar.png',
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const Icon(
-                            Icons.person,
-                            size: 40,
-                            color: AppColors.primary,
-                          ),
-                        ),
+                        child: appData.profile.isSaving
+                            ? const Center(
+                                child: CircularProgressIndicator(
+                                  color: AppColors.primary,
+                                ),
+                              )
+                            : (appData.profile.profile?.hasAvatar ?? false)
+                            ? Image.network(
+                                appData.profile.profile!.avatarUrl!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.person,
+                                  size: 40,
+                                  color: AppColors.primary,
+                                ),
+                              )
+                            : Image.asset(
+                                'assets/icons/girl_avatar.png',
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.person,
+                                  size: 40,
+                                  color: AppColors.primary,
+                                ),
+                              ),
                       ),
                     ),
                     Positioned(
@@ -416,7 +636,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           border: Border.all(color: Colors.white, width: 1.5),
                         ),
                         child: const Icon(
-                          Icons.swap_horiz_rounded,
+                          Icons.photo_camera_rounded,
                           size: 12,
                           color: Colors.white,
                         ),
@@ -435,12 +655,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          _isGirlAvatar ? 'Hana Explorer' : 'Alex Explorer',
-                          style: GoogleFonts.fredoka(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.darkBrown,
+                        Flexible(
+                          child: Text(
+                            appData.profile.profile?.username ??
+                                (_isSignedIn ? 'Explorer' : 'Guest Explorer'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.fredoka(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.darkBrown,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -458,6 +683,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         color: AppColors.secondaryText,
                       ),
                     ),
+                    if ((appData.profile.profile?.bio ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        appData.profile.profile!.bio!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.nunito(
+                          fontSize: 12,
+                          color: AppColors.darkBrown,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -475,7 +712,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          '⭐ Sarawak Cultural Scout • Lv. 3',
+                          '⭐ ${_progress.rankTitle} • Lv. ${_progress.level}',
                           style: GoogleFonts.fredoka(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w700,
@@ -500,7 +737,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Level 3 Progression',
+                    'Level ${_progress.level} Progression',
                     style: GoogleFonts.fredoka(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -508,7 +745,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                   Text(
-                    '350 / 500 XP (70%)',
+                    '${_progress.xpIntoLevel} / ${ExplorerProgress.xpPerLevel} XP '
+                    '(${(_progress.levelProgress * 100).round()}%)',
                     style: GoogleFonts.fredoka(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
@@ -529,7 +767,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   borderRadius: BorderRadius.circular(6),
                   child: FractionallySizedBox(
                     alignment: Alignment.centerLeft,
-                    widthFactor: 0.70,
+                    widthFactor: _progress.levelProgress,
                     child: Container(
                       decoration: const BoxDecoration(
                         gradient: LinearGradient(
@@ -554,16 +792,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Row(
       children: [
         _buildStatCard(
-          icon: Icons.location_on_rounded,
-          count: '6',
-          label: 'Gems Visited',
+          icon: Icons.bookmark_rounded,
+          count: '${_progress.savedCount}',
+          label: 'Saved',
           bg: const Color(0xFFD8F2FF),
           border: const Color(0xFF78B9CB),
         ),
         const SizedBox(width: 8),
         _buildStatCard(
           icon: Icons.pets_rounded,
-          count: '3',
+          count: '${_progress.creaturesCollected}',
           label: 'Creatures',
           bg: const Color(0xFFFFE0ED),
           border: const Color(0xFFD98BA8),
@@ -571,7 +809,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(width: 8),
         _buildStatCard(
           icon: Icons.edit_note_rounded,
-          count: '3',
+          count: '${_progress.sharedCount}',
           label: 'Shared',
           bg: const Color(0xFFFFF0D1),
           border: const Color(0xFFE2C46E),
@@ -653,7 +891,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
             Text(
-              '3 / 5 Unlocked',
+              '${_progress.unlockedBadgeCount} / ${_badges.length} Unlocked',
               style: GoogleFonts.fredoka(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -724,7 +962,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        isUnlocked ? 'Unlocked ✓' : 'In Progress',
+                        isUnlocked
+                            ? 'Unlocked ✓'
+                            : (badge['status'] as String).startsWith('In')
+                            ? 'In Progress'
+                            : 'Locked',
                         style: GoogleFonts.nunito(
                           fontSize: 9.5,
                           fontWeight: FontWeight.w700,
@@ -748,6 +990,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // 5. My Contributions Section
   // ---------------------------------------------------------------------------
   Widget _buildContributionsSection() {
+    final mine = appData.discoveries.mine;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -769,7 +1012,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                '3 Shared',
+                '${mine.length} Shared',
                 style: GoogleFonts.fredoka(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
@@ -782,101 +1025,254 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         const SizedBox(height: 10),
 
-        // Submissions List
-        ..._mySubmissions.map((sub) {
-          final isApproved = sub['status'] == 'Approved';
-          final category = sub['category'] as CulturalCategory;
+        if (mine.isEmpty)
+          _buildEmptyCard(
+            icon: Icons.add_location_alt_rounded,
+            message: _isSignedIn
+                ? 'You have not shared any gems yet.'
+                : 'Log in to share cultural gems.',
+            actionLabel: _isSignedIn ? 'Add a discovery' : 'Log In',
+            onAction: _isSignedIn
+                ? () => widget.onNavigateTab?.call(3)
+                : () => Navigator.pushNamed(context, '/login'),
+          ),
 
-          return Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.darkBrown, width: 1.6),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0xFFD6CBC3),
-                  offset: Offset(0, 3),
-                  blurRadius: 0,
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: category.color,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.darkBrown, width: 1.4),
+        // Submissions List (tap for Edit / Delete)
+        ...mine.map((discovery) {
+          final isApproved = discovery.isApproved;
+          final category = discovery.category;
+
+          return GestureDetector(
+            onTap: () => _showContributionActions(discovery),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.darkBrown, width: 1.6),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0xFFD6CBC3),
+                    offset: Offset(0, 3),
+                    blurRadius: 0,
                   ),
-                  child: Center(
-                    child: Icon(
-                      category.icon,
-                      size: 22,
-                      color: category.textColor,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        sub['title'] as String,
-                        style: GoogleFonts.fredoka(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.darkBrown,
-                        ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: category.color,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.darkBrown,
+                        width: 1.4,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${sub['location']} • ${sub['date']}',
-                        style: GoogleFonts.nunito(
-                          fontSize: 11.5,
-                          color: AppColors.secondaryText,
-                        ),
+                    ),
+                    child: Center(
+                      child: Icon(
+                        category.icon,
+                        size: 22,
+                        color: category.textColor,
                       ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isApproved
-                        ? const Color(0xFFD4F6E6)
-                        : const Color(0xFFFFF0D1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isApproved
-                          ? const Color(0xFF2E856E)
-                          : const Color(0xFFE2C46E),
-                      width: 1,
                     ),
                   ),
-                  child: Text(
-                    isApproved ? 'Approved ✓' : 'In Review ⏳',
-                    style: GoogleFonts.fredoka(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: isApproved
-                          ? const Color(0xFF2E856E)
-                          : const Color(0xFF7A6014),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          discovery.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.fredoka(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.darkBrown,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${discovery.location} • '
+                          '${_timeAgo(discovery.createdAt)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.nunito(
+                            fontSize: 11.5,
+                            color: AppColors.secondaryText,
+                          ),
+                        ),
+                        if (isApproved)
+                          Text(
+                            '+${ExplorerProgress.xpPerApprovedDiscovery} XP',
+                            style: GoogleFonts.fredoka(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isApproved
+                          ? const Color(0xFFD4F6E6)
+                          : const Color(0xFFFFF0D1),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: isApproved
+                            ? const Color(0xFF2E856E)
+                            : const Color(0xFFE2C46E),
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      isApproved ? 'Approved ✓' : 'In Review ⏳',
+                      style: GoogleFonts.fredoka(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: isApproved
+                            ? const Color(0xFF2E856E)
+                            : const Color(0xFF7A6014),
+                      ),
+                    ),
+                  ),
+                  const Icon(
+                    Icons.more_vert_rounded,
+                    size: 18,
+                    color: AppColors.secondaryText,
+                  ),
+                ],
+              ),
             ),
           );
         }),
       ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Saved (bookmarked) gems
+  // ---------------------------------------------------------------------------
+  Widget _buildSavedSection() {
+    final saved = appData.discoveries.saved;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Saved Gems',
+              style: GoogleFonts.fredoka(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.darkBrown,
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Icon(
+              Icons.bookmark_rounded,
+              size: 16,
+              color: AppColors.coral,
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (saved.isEmpty)
+          _buildEmptyCard(
+            icon: Icons.bookmark_border_rounded,
+            message: 'Tap the bookmark on a gem in the Map to save it here.',
+            actionLabel: 'Open Map',
+            onAction: () => widget.onNavigateTab?.call(1),
+          ),
+        ...saved.map(
+          (discovery) => Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFD6CBC3), width: 1.4),
+            ),
+            child: ListTile(
+              dense: true,
+              leading: Icon(
+                discovery.category.icon,
+                color: discovery.category.textColor,
+              ),
+              title: Text(
+                discovery.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.fredoka(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                discovery.location,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.nunito(fontSize: 11.5),
+              ),
+              trailing: IconButton(
+                tooltip: 'Remove bookmark',
+                icon: const Icon(Icons.bookmark_remove_rounded),
+                color: AppColors.coral,
+                onPressed: () => appData.discoveries.toggleSaved(discovery),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmptyCard({
+    required IconData icon,
+    required String message,
+    required String actionLabel,
+    required VoidCallback onAction,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFD6CBC3), width: 1.5),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: AppColors.primary, size: 26),
+          const SizedBox(height: 6),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.nunito(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          TextButton(
+            onPressed: onAction,
+            child: Text(
+              actionLabel,
+              style: GoogleFonts.fredoka(
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -937,6 +1333,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // 7. Logout Button
   // ---------------------------------------------------------------------------
   Widget _buildLogoutButton() {
+    if (!_isSignedIn) {
+      return SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: ElevatedButton.icon(
+          onPressed: () => Navigator.pushNamed(context, '/login'),
+          icon: const Icon(Icons.login_rounded),
+          label: Text(
+            'Log In or Sign Up',
+            style: GoogleFonts.fredoka(fontWeight: FontWeight.w700),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+        ),
+      );
+    }
     return GestureDetector(
       onTap: _handleSignOut,
       child: Container(
