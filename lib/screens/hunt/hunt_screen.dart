@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/models/creature_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../viewmodels/app_data.dart';
 
 class HuntScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -14,61 +14,20 @@ class HuntScreen extends StatefulWidget {
   State<HuntScreen> createState() => _HuntScreenState();
 }
 
-class _HuntScreenState extends State<HuntScreen> {
+class _HuntScreenState extends State<HuntScreen> with AppDataListener {
   // 0: Collected, 1: Locked, 2: All
   int _activeFilterIndex = 0;
-  bool _isLoadingFromSupabase = false;
-
-  late List<CulturalCreature> _creatures;
 
   @override
-  void initState() {
-    super.initState();
-    _creatures = List.from(CulturalCreature.curatedGlobalCreatures);
-    _syncUserCollectionFromSupabase();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // New explorers have nothing collected yet, so start them on "All".
+    if (appData.collection.collectedCount == 0) _activeFilterIndex = 2;
   }
 
-  Future<void> _syncUserCollectionFromSupabase() async {
-    setState(() => _isLoadingFromSupabase = true);
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      if (user != null) {
-        final response = await Supabase.instance.client
-            .from('user_collectibles')
-            .select('collectible_id, collected_at')
-            .eq('user_id', user.id);
-
-        if (response.isNotEmpty && mounted) {
-          final Map<String, DateTime> collectedMap = {};
-          for (final row in response) {
-            final id = row['collectible_id']?.toString() ?? '';
-            final date =
-                DateTime.tryParse(row['collected_at']?.toString() ?? '') ??
-                DateTime.now();
-            collectedMap[id] = date;
-          }
-
-          setState(() {
-            _creatures = _creatures.map((c) {
-              if (collectedMap.containsKey(c.id)) {
-                return c.copyWith(
-                  isCollected: true,
-                  collectedAt: collectedMap[c.id],
-                );
-              }
-              return c;
-            }).toList();
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('Hunt Supabase collection sync note: $e');
-    } finally {
-      if (mounted) {
-        setState(() => _isLoadingFromSupabase = false);
-      }
-    }
-  }
+  /// Creature catalogue with this user's collected state (from Supabase).
+  List<CulturalCreature> get _creatures => appData.collection.creatures;
+  bool get _isLoadingFromSupabase => appData.collection.isLoading;
 
   List<CulturalCreature> get _filteredCreatures {
     switch (_activeFilterIndex) {

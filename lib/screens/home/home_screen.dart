@@ -5,7 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import '../../core/models/discovery_model.dart';
 import '../../core/models/creature_model.dart';
 import '../../core/theme/app_colors.dart';
-import '../../services/auth_service.dart';
+import '../../viewmodels/app_data.dart';
 
 class HomeScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -17,14 +17,14 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with AppDataListener {
   final TextEditingController _searchController = TextEditingController();
   CulturalCategory? _selectedCategory;
 
-  // Placeholder discoveries (clearly marked sample data)
-  final List<Discovery> _allDiscoveries = Discovery.placeholderDiscoveries;
-  final List<CulturalCreature> _creatures =
-      CulturalCreature.placeholderCreatures;
+  // Approved community discoveries and this user's Hunt collection,
+  // loaded from Supabase and shared with the other tabs.
+  List<Discovery> get _allDiscoveries => appData.discoveries.feed;
+  List<CulturalCreature> get _creatures => appData.collection.creatures;
 
   @override
   void dispose() {
@@ -33,10 +33,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   List<Discovery> get _filteredDiscoveries {
-    if (_selectedCategory == null) return _allDiscoveries;
-    return _allDiscoveries
-        .where((d) => d.category == _selectedCategory)
-        .toList();
+    final query = _searchController.text.trim().toLowerCase();
+    return _allDiscoveries.where((d) {
+      final matchesCategory =
+          _selectedCategory == null || d.category == _selectedCategory;
+      final matchesSearch =
+          query.isEmpty ||
+          d.title.toLowerCase().contains(query) ||
+          d.location.toLowerCase().contains(query) ||
+          d.description.toLowerCase().contains(query);
+      return matchesCategory && matchesSearch;
+    }).toList();
   }
 
   @override
@@ -49,37 +56,61 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.only(
-            bottom: 100,
-          ), // Space for floating bottom nav
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 12),
-              _buildHeader(context),
-              const SizedBox(height: 14),
-              if (user != null)
-                _buildGreetingCard(userName)
-              else
-                _buildGuestGreeting(userName),
-              const SizedBox(height: 16),
-              _buildSearchBar(),
-              const SizedBox(height: 18),
-              _buildCategoryShortcuts(),
-              const SizedBox(height: 18),
-              _buildSpotlightBanner(),
-              const SizedBox(height: 18),
-              _buildCulturalHuntTeaser(context, collectedCount, totalCreatures),
-              const SizedBox(height: 18),
-              _buildQuickActionCards(),
-              const SizedBox(height: 24),
-              _buildFeaturedSection(context),
-              const SizedBox(height: 24),
-              _buildRecentlyAddedSection(context),
-              const SizedBox(height: 20),
-            ],
+        child: RefreshIndicator(
+          color: AppColors.primaryTeal,
+          onRefresh: appData.refresh,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            padding: const EdgeInsets.only(
+              bottom: 100,
+            ), // Space for floating bottom nav
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 12),
+
+                // 1. Top Header with Greeting & Avatar / Notification
+                _buildHeader(context),
+
+                const SizedBox(height: 16),
+
+                // 2. Search Bar
+                _buildSearchBar(),
+
+                const SizedBox(height: 20),
+
+                // 3. Category Shortcuts (Food, Heritage, Murals, Crafts, Other)
+                _buildCategoryShortcuts(),
+
+                const SizedBox(height: 22),
+
+                // 4. Explore Cultural Map Banner
+                _buildExploreMapBanner(context),
+
+                const SizedBox(height: 22),
+
+                // 5. Cultural Hunt Progress Teaser
+                _buildCulturalHuntTeaser(
+                  context,
+                  collectedCount,
+                  totalCreatures,
+                ),
+
+                const SizedBox(height: 24),
+
+                // 6. Featured Hidden Gems (Horizontal Scroll Cards)
+                _buildFeaturedSection(context),
+
+                const SizedBox(height: 26),
+
+                // 7. Recently Added Discoveries (Horizontal / Grid Feed)
+                _buildRecentlyAddedSection(context),
+
+                const SizedBox(height: 16),
+              ],
+            ),
           ),
         ),
       ),
@@ -286,6 +317,84 @@ class _HomeScreenState extends State<HomeScreen> {
           fontWeight: FontWeight.w700,
           color: AppColors.darkBrown,
         ),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.lightMint,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: AppColors.primaryTeal,
+                      width: 1.5,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x15000000),
+                        offset: Offset(0, 2),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.all(8),
+                  child: Image.asset(
+                    'assets/icons/notification_bell.png',
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const Icon(
+                      Icons.notifications_outlined,
+                      size: 20,
+                      color: AppColors.primaryTeal,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+
+              // Profile Avatar
+              GestureDetector(
+                onTap: () {
+                  if (widget.onNavigateTab != null) {
+                    widget.onNavigateTab!(4); // Switch to Profile tab
+                  }
+                },
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.darkBrown, width: 1.8),
+                    color: AppColors.lavender,
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x18000000),
+                        offset: Offset(0, 2),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: (appData.profile.profile?.hasAvatar ?? false)
+                        ? Image.network(
+                            appData.profile.profile!.avatarUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.person_rounded,
+                              color: AppColors.darkBrown,
+                            ),
+                          )
+                        : Image.asset(
+                            'assets/icons/girl_avatar.png',
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.person_rounded,
+                              color: AppColors.darkBrown,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -825,7 +934,15 @@ class _HomeScreenState extends State<HomeScreen> {
   // 6. Featured Hidden Gems
   // ---------------------------------------------------------------------------
   Widget _buildFeaturedSection(BuildContext context) {
-    final gems = _filteredDiscoveries.take(4).toList();
+    // Gems with photos first, then the rest.
+    final gems =
+        ([..._filteredDiscoveries]..sort(
+              (a, b) => (b.hasCustomImage ? 1 : 0).compareTo(
+                a.hasCustomImage ? 1 : 0,
+              ),
+            ))
+            .take(4)
+            .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -848,20 +965,23 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          height: 232,
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            itemCount: gems.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 14),
-            itemBuilder: (context, index) {
-              final gem = gems[index];
-              return _buildDiscoveryCard(context, gem);
-            },
+        if (gems.isEmpty)
+          _buildFeedPlaceholder()
+        else
+          SizedBox(
+            height: 232,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: gems.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final gem = gems[index];
+                return _buildDiscoveryCard(context, gem);
+              },
+            ),
           ),
-        ),
       ],
     );
   }
@@ -870,7 +990,8 @@ class _HomeScreenState extends State<HomeScreen> {
   // 7. Recently Added Discoveries
   // ---------------------------------------------------------------------------
   Widget _buildRecentlyAddedSection(BuildContext context) {
-    final recent = _filteredDiscoveries.reversed.take(4).toList();
+    // The feed is already sorted newest first.
+    final recent = _filteredDiscoveries.take(4).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -909,21 +1030,102 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          height: 232,
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            itemCount: recent.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 14),
-            itemBuilder: (context, index) {
-              final gem = recent[index];
-              return _buildDiscoveryCard(context, gem);
-            },
+        if (recent.isEmpty)
+          _buildFeedPlaceholder()
+        else
+          SizedBox(
+            height: 232,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: recent.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final gem = recent[index];
+                return _buildDiscoveryCard(context, gem);
+              },
+            ),
           ),
-        ),
       ],
+    );
+  }
+
+  /// Shown instead of a card row while loading, on error, or when there is
+  /// nothing to show yet.
+  Widget _buildFeedPlaceholder() {
+    final discoveries = appData.discoveries;
+    final bool filtering =
+        _selectedCategory != null || _searchController.text.trim().isNotEmpty;
+
+    final Widget content;
+    if (discoveries.isLoading && discoveries.feed.isEmpty) {
+      content = const Center(
+        child: CircularProgressIndicator(color: AppColors.primaryTeal),
+      );
+    } else {
+      final String message = discoveries.loadError != null
+          ? discoveries.loadError!
+          : filtering
+          ? 'No gems match your search or filter.'
+          : 'No hidden gems yet. Be the first to share one!';
+      content = Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            discoveries.loadError != null
+                ? Icons.cloud_off_rounded
+                : Icons.travel_explore_rounded,
+            size: 30,
+            color: AppColors.primaryTeal,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.nunito(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: discoveries.loadError != null
+                ? appData.refresh
+                : filtering
+                ? () => setState(() {
+                    _selectedCategory = null;
+                    _searchController.clear();
+                  })
+                : () => widget.onNavigateTab?.call(3),
+            child: Text(
+              discoveries.loadError != null
+                  ? 'Try again'
+                  : filtering
+                  ? 'Clear search'
+                  : 'Add a discovery',
+              style: GoogleFonts.fredoka(
+                fontWeight: FontWeight.w700,
+                color: AppColors.primaryTeal,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Container(
+      height: 150,
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.cardOutline, width: 1.6),
+      ),
+      child: content,
     );
   }
 

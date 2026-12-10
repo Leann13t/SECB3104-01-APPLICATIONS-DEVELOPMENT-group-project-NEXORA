@@ -97,6 +97,10 @@ class Discovery {
   final String? culturalSignificance;
   final bool isBookmarked;
 
+  /// Owner's auth user id; null for starter content added by the team.
+  final String? userId;
+  final DateTime? createdAt;
+
   const Discovery({
     required this.id,
     required this.title,
@@ -110,9 +114,13 @@ class Discovery {
     this.contributor = 'Community Explorer',
     this.culturalSignificance,
     this.isBookmarked = false,
+    this.userId,
+    this.createdAt,
   });
 
   bool get hasCustomImage => imageUrl.trim().isNotEmpty;
+
+  bool isOwnedBy(String? uid) => uid != null && userId == uid;
 
   Discovery copyWith({
     String? id,
@@ -127,6 +135,8 @@ class Discovery {
     String? contributor,
     String? culturalSignificance,
     bool? isBookmarked,
+    String? userId,
+    DateTime? createdAt,
   }) {
     return Discovery(
       id: id ?? this.id,
@@ -141,6 +151,8 @@ class Discovery {
       contributor: contributor ?? this.contributor,
       culturalSignificance: culturalSignificance ?? this.culturalSignificance,
       isBookmarked: isBookmarked ?? this.isBookmarked,
+      userId: userId ?? this.userId,
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 
@@ -166,7 +178,28 @@ class Discovery {
       isApproved: map['is_approved'] == true,
       contributor: map['contributor']?.toString() ?? 'Community Explorer',
       culturalSignificance: map['cultural_significance']?.toString(),
+      userId: map['user_id']?.toString(),
+      createdAt: DateTime.tryParse(map['created_at']?.toString() ?? ''),
     );
+  }
+
+  /// Columns a user may write when creating or editing a discovery.
+  /// `id`, `user_id`, `is_approved` and timestamps are set by the database.
+  Map<String, dynamic> toWriteMap() {
+    return {
+      'title': title,
+      'category': category.name,
+      'location': location,
+      'description': description,
+      'latitude': latitude,
+      'longitude': longitude,
+      'image_url': imageUrl.isEmpty ? null : imageUrl,
+      'contributor': contributor,
+      'cultural_significance':
+          (culturalSignificance?.trim().isEmpty ?? true)
+          ? null
+          : culturalSignificance,
+    };
   }
 
   Map<String, dynamic> toMap() {

@@ -160,7 +160,7 @@ class CulturalCreature {
       rarity: CreatureRarity.rare,
       imageUrl: '', // Empty image link
       imageAsset: '',
-      isCollected: true,
+      isCollected: false,
       lore:
           'Inspired by traditional fish-shaped waffle cakes filled with sweet red bean paste. Legend says holding one brings prosperity and warm river breezes.',
     ),
@@ -176,7 +176,7 @@ class CulturalCreature {
       rarity: CreatureRarity.legendary,
       imageUrl: '', // Empty image link
       imageAsset: '',
-      isCollected: true,
+      isCollected: false,
       lore:
           'A beloved beckoning feline carrying a Sakura fan and golden bell, celebrated since the 17th century for guiding travelers and blessing homes with good fortune.',
     ),
@@ -192,7 +192,7 @@ class CulturalCreature {
       rarity: CreatureRarity.rare,
       imageUrl: '', // Empty image link
       imageAsset: '',
-      isCollected: true,
+      isCollected: false,
       lore:
           'Wearing a miniature Stetson hat amidst desert sagebrush, this cheery wanderer honors classic roadside drive-ins and open road explorer heritage.',
     ),
@@ -208,7 +208,7 @@ class CulturalCreature {
       rarity: CreatureRarity.common,
       imageUrl: '', // Empty image link
       imageAsset: '',
-      isCollected: true,
+      isCollected: false,
       lore:
           'Peeking out from aromatic woven bamboo steamers, Bao Bao embodies familial warmth and festival reunion feasts celebrated under glowing red lanterns.',
     ),
@@ -224,7 +224,7 @@ class CulturalCreature {
       rarity: CreatureRarity.rare,
       imageUrl: '', // Empty image link
       imageAsset: '',
-      isCollected: true,
+      isCollected: false,
       lore:
           'Adorned in ornate gold filigree and fresh lotus blossoms, Chang symbolizes wisdom, royal peace, and spiritual guardian blessings along the Chao Phraya River.',
     ),
@@ -240,7 +240,7 @@ class CulturalCreature {
       rarity: CreatureRarity.common,
       imageUrl: '', // Empty image link
       imageAsset: '',
-      isCollected: true,
+      isCollected: false,
       lore:
           'Crowned with olive laurels above ancient marble columns, this solemn little owl accompanied philosophers through classical dialogues on democracy and truth.',
     ),
