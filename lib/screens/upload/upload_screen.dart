@@ -166,6 +166,12 @@ class _UploadScreenState extends State<UploadScreen> {
         enhancedDesc = 'Authentic handwoven crafts made from wild rattan and swamp reed (bemban) utilizing indigenous Dayak and Orang Ulu weaving patterns.';
         enhancedSignificance = 'Reflects multi-generational ancestral knowledge passed down through oral tradition and sustainable forest harvesting.';
         break;
+      case CulturalCategory.other:
+        enhancedDesc =
+            'A unique cultural discovery representing local traditions, community activities, or cultural practices.';
+        enhancedSignificance =
+            'Highlights the diversity of cultural experiences and traditions within the community.';
+        break;
     }
 
     setState(() {

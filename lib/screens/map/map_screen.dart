@@ -2818,6 +2818,10 @@ class _HighFidelityPrototypeMapPainter extends CustomPainter {
         fillColor = const Color(0xFFE2B248); // Amber
         icon = Icons.shopping_basket_rounded;
         break;
+      case CulturalCategory.other:
+        fillColor = const Color(0xFFFFF0D1);
+        icon = Icons.workspace_premium_rounded;
+        break;
     }
 
     final double pinRadius = (isSelected ? 18.0 : 15.0) * mapScale;
