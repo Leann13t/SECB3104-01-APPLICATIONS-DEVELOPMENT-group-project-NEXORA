@@ -8,7 +8,9 @@ import 'upload/upload_screen.dart';
 import 'profile/profile_screen.dart';
 
 class MainNavigation extends StatefulWidget {
-  const MainNavigation({super.key});
+  const MainNavigation({super.key, this.isNewUser = false});
+
+  final bool isNewUser;
 
   @override
   State<MainNavigation> createState() => _MainNavigationState();
@@ -26,10 +28,10 @@ class _MainNavigationState extends State<MainNavigation> {
   @override
   Widget build(BuildContext context) {
     final screens = [
-      HomeScreen(onNavigateTab: _onSelectTab),
+      HomeScreen(onNavigateTab: _onSelectTab, isNewUser: widget.isNewUser),
       MapScreen(onNavigateTab: _onSelectTab),
-      HuntScreen(onNavigateTab: _onSelectTab),
       UploadScreen(onSubmissionSuccess: () => _onSelectTab(4)),
+      HuntScreen(onNavigateTab: _onSelectTab),
       ProfileScreen(onNavigateTab: _onSelectTab),
     ];
 
@@ -86,17 +88,17 @@ class _MainNavigationState extends State<MainNavigation> {
           ),
           _buildNavItem(
             index: 2,
-            label: 'Hunt',
-            iconPath: 'assets/icons/hunt_icon.png',
-            activeHighlightColor: const Color(0xFFFFE0ED),
-            activeBorderColor: const Color(0xFFD98BA8),
-          ),
-          _buildNavItem(
-            index: 3,
             label: 'Add',
             iconPath: 'assets/icons/add_icon.png',
             activeHighlightColor: const Color(0xFFD8F2FF),
             activeBorderColor: const Color(0xFF78B9CB),
+          ),
+          _buildNavItem(
+            index: 3,
+            label: 'Hunt',
+            iconPath: 'assets/icons/hunt_icon.png',
+            activeHighlightColor: const Color(0xFFFFE0ED),
+            activeBorderColor: const Color(0xFFD98BA8),
           ),
           _buildNavItem(
             index: 4,
@@ -181,9 +183,9 @@ class _MainNavigationState extends State<MainNavigation> {
       case 1:
         return Icons.map_rounded;
       case 2:
-        return Icons.catching_pokemon;
-      case 3:
         return Icons.add_circle_outline_rounded;
+      case 3:
+        return Icons.catching_pokemon;
       case 4:
       default:
         return Icons.person_rounded;

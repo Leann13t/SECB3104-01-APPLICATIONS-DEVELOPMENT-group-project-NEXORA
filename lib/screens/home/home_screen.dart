@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../../core/models/discovery_model.dart';
 import '../../core/models/creature_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../services/auth_service.dart';
 
 class HomeScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
+  final bool isNewUser;
 
-  const HomeScreen({super.key, this.onNavigateTab});
+  const HomeScreen({super.key, this.onNavigateTab, this.isNewUser = false});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -40,6 +43,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final int collectedCount = _creatures.where((c) => c.isCollected).length;
     final int totalCreatures = _creatures.length;
+    final user = AuthService().currentUser;
+    final userName = _getDisplayName(user);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -53,41 +58,27 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 12),
-
-              // 1. Top Header with Greeting & Avatar / Notification
               _buildHeader(context),
-
+              const SizedBox(height: 14),
+              if (user != null)
+                _buildGreetingCard(userName)
+              else
+                _buildGuestGreeting(userName),
               const SizedBox(height: 16),
-
-              // 2. Search Bar
               _buildSearchBar(),
-
-              const SizedBox(height: 20),
-
-              // 3. Category Shortcuts (Food, Heritage, Murals, Crafts, Other)
+              const SizedBox(height: 18),
               _buildCategoryShortcuts(),
-
-              const SizedBox(height: 22),
-
-              // 4. Explore Cultural Map Banner
-              _buildExploreMapBanner(context),
-
-              const SizedBox(height: 22),
-
-              // 5. Cultural Hunt Progress Teaser
+              const SizedBox(height: 18),
+              _buildSpotlightBanner(),
+              const SizedBox(height: 18),
               _buildCulturalHuntTeaser(context, collectedCount, totalCreatures),
-
+              const SizedBox(height: 18),
+              _buildQuickActionCards(),
               const SizedBox(height: 24),
-
-              // 6. Featured Hidden Gems (Horizontal Scroll Cards)
               _buildFeaturedSection(context),
-
-              const SizedBox(height: 26),
-
-              // 7. Recently Added Discoveries (Horizontal / Grid Feed)
+              const SizedBox(height: 24),
               _buildRecentlyAddedSection(context),
-
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
             ],
           ),
         ),
@@ -98,47 +89,34 @@ class _HomeScreenState extends State<HomeScreen> {
   // ---------------------------------------------------------------------------
   // 1. Header Section
   // ---------------------------------------------------------------------------
+  String _getDisplayName(User? user) {
+    for (final key in ['username', 'full_name', 'name']) {
+      final value = user?.userMetadata?[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+
+    final emailName = user?.email?.split('@').first.trim();
+    return emailName == null || emailName.isEmpty ? 'Explorer' : emailName;
+  }
+
   Widget _buildHeader(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // App Title, Mascot Icon & Greeting
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'LoraGuide',
-                      style: GoogleFonts.fredoka(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.darkBrown,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Small cartoon location-pin mascot badge
-                    Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: AppColors.lightMint,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AppColors.primaryTeal,
-                          width: 1.6,
-                        ),
-                      ),
-                      child: const Center(
-                        child: Icon(Icons.location_on_rounded, size: 15),
-                      ),
-                    ),
-                  ],
+                Text(
+                  'LoraGuide',
+                  style: GoogleFonts.fredoka(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkBrown,
+                    letterSpacing: -0.3,
+                  ),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -152,11 +130,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
-
-          // Actions: Notification bell & profile avatar
           Row(
             children: [
-              // Notification Bell
               GestureDetector(
                 onTap: () {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -168,75 +143,149 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   );
                 },
-                child: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppColors.lightMint,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: AppColors.primaryTeal,
-                      width: 1.5,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x15000000),
-                        offset: Offset(0, 2),
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                  padding: const EdgeInsets.all(8),
-                  child: Image.asset(
-                    'assets/icons/notification_bell.png',
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => const Icon(
-                      Icons.notifications_outlined,
-                      size: 20,
-                      color: AppColors.primaryTeal,
-                    ),
-                  ),
+                child: _buildBlankImageSlot(
+                  width: 38,
+                  height: 38,
+                  color: AppColors.lightMint,
+                  borderColor: AppColors.primaryTeal,
+                  radius: 19,
                 ),
               ),
-              const SizedBox(width: 10),
-
-              // Profile Avatar
+              const SizedBox(width: 8),
               GestureDetector(
-                onTap: () {
-                  if (widget.onNavigateTab != null) {
-                    widget.onNavigateTab!(4); // Switch to Profile tab
-                  }
-                },
-                child: Container(
+                onTap: () => widget.onNavigateTab?.call(4),
+                child: _buildBlankImageSlot(
                   width: 42,
                   height: 42,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.darkBrown, width: 1.8),
-                    color: AppColors.lavender,
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x18000000),
-                        offset: Offset(0, 2),
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                  child: ClipOval(
-                    child: Image.asset(
-                      'assets/icons/girl_avatar.png',
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const Icon(
-                        Icons.person_rounded,
-                        color: AppColors.darkBrown,
-                      ),
-                    ),
-                  ),
+                  color: AppColors.lavender,
+                  borderColor: AppColors.darkBrown,
+                  radius: 21,
                 ),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildBlankImageSlot({
+    required double width,
+    required double height,
+    required Color color,
+    required Color borderColor,
+    required double radius,
+  }) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: borderColor, width: 1.5),
+      ),
+    );
+  }
+
+  Widget _buildGreetingCard(String userName) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        height: 150,
+        decoration: BoxDecoration(
+          image: const DecorationImage(
+            image: AssetImage('assets/images/homepage_welcome.jpeg'),
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+          ),
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: AppColors.border, width: 1.5),
+          boxShadow: const [
+            BoxShadow(
+              color: AppColors.cardShadow,
+              offset: Offset(0, 4),
+              blurRadius: 0,
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Colors.transparent,
+                      AppColors.background.withValues(alpha: 0.82),
+                    ],
+                    stops: const [0.34, 1],
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                  ),
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FractionallySizedBox(
+                widthFactor: 0.64,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        widget.isNewUser ? 'Hello,' : 'Welcome back,',
+                        style: GoogleFonts.fredoka(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.darkBrown,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        userName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.fredoka(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryDark,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Discover culture. Explore the world.',
+                        maxLines: 2,
+                        style: GoogleFonts.nunito(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.secondaryText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGuestGreeting(String userName) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Text(
+        'Hello, $userName',
+        style: GoogleFonts.fredoka(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: AppColors.darkBrown,
+        ),
       ),
     );
   }
@@ -248,11 +297,11 @@ class _HomeScreenState extends State<HomeScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Container(
-        height: 50,
+        height: 54,
         decoration: BoxDecoration(
           color: AppColors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.primaryTeal, width: 1.8),
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: AppColors.primaryTeal, width: 1.5),
           boxShadow: const [
             BoxShadow(
               color: Color(0xFFE4DAD0),
@@ -273,6 +322,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(
               child: TextField(
                 controller: _searchController,
+                onChanged: (_) => setState(() {}),
                 style: GoogleFonts.nunito(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -313,7 +363,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Category Shortcuts (Food, Heritage, Murals, Crafts, Other)
+  // 3. Category Shortcuts
   // ---------------------------------------------------------------------------
   Widget _buildCategoryShortcuts() {
     return Padding(
@@ -325,9 +375,9 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'What will you discover?',
+                'Explore categories',
                 style: GoogleFonts.fredoka(
-                  fontSize: 19,
+                  fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: AppColors.darkBrown,
                 ),
@@ -347,13 +397,19 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: CulturalCategory.values.map((category) {
-              final bool isSelected = _selectedCategory == category;
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+          SizedBox(
+            height: 112,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: CulturalCategory.values.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) {
+                final category = CulturalCategory.values[index];
+                final isSelected = _selectedCategory == category;
+                final imagePath = _categoryImagePath(category);
+                return SizedBox(
+                  width: 82,
                   child: GestureDetector(
                     onTap: () {
                       setState(() {
@@ -364,39 +420,45 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         AnimatedContainer(
                           duration: const Duration(milliseconds: 180),
-                          height: 64,
+                          height: 78,
+                          width: 82,
                           decoration: BoxDecoration(
                             color: category.color,
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(20),
                             border: Border.all(
                               color: isSelected
                                   ? AppColors.primaryTeal
-                                  : AppColors.cardOutline,
-                              width: isSelected ? 2.2 : 1.6,
+                                  : category.borderColor,
+                              width: isSelected ? 2.2 : 1.3,
                             ),
                             boxShadow: [
                               BoxShadow(
                                 color: isSelected
                                     ? AppColors.primaryTeal
-                                    : AppColors.cardShadow,
+                                    : AppColors.cardShadow.withValues(
+                                        alpha: 0.7,
+                                      ),
                                 offset: const Offset(0, 3),
                                 blurRadius: 0,
                               ),
                             ],
                           ),
-                          child: Center(
-                            child: Icon(
-                              category.icon,
-                              size: 28,
-                              color: category.textColor,
-                            ),
-                          ),
+                          child: imagePath == null
+                              ? const SizedBox.expand()
+                              : Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Image.asset(
+                                    imagePath,
+                                    fit: BoxFit.contain,
+                                    excludeFromSemantics: true,
+                                  ),
+                                ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 7),
                         Text(
                           category.label,
                           style: GoogleFonts.fredoka(
-                            fontSize: 13,
+                            fontSize: 13.5,
                             fontWeight: isSelected
                                 ? FontWeight.w700
                                 : FontWeight.w600,
@@ -408,178 +470,240 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   ),
-                ),
-              );
-            }).toList(),
+                );
+              },
+            ),
           ),
         ],
       ),
     );
   }
 
+  String? _categoryImagePath(CulturalCategory category) {
+    switch (category) {
+      case CulturalCategory.food:
+        return 'assets/images/food_icon.png';
+      case CulturalCategory.heritage:
+        return 'assets/images/heritage_icon.png';
+      case CulturalCategory.murals:
+        return 'assets/images/artwork_icon.png';
+      case CulturalCategory.crafts:
+        return 'assets/images/craft_icon.png';
+      case CulturalCategory.other:
+        return null;
+    }
+  }
+
   // ---------------------------------------------------------------------------
-  // 4. Explore Cultural Map Banner
+  // 4. Cultural Spotlight Banner
   // ---------------------------------------------------------------------------
-  Widget _buildExploreMapBanner(BuildContext context) {
+  Widget _buildSpotlightBanner() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Container(
+        height: 174,
         decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.cardOutline, width: 1.8),
+          gradient: const LinearGradient(
+            colors: [Color(0xFFFFF1D8), Color(0xFFE7F5F0)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppColors.border, width: 1.5),
           boxShadow: const [
             BoxShadow(
               color: AppColors.cardShadow,
-              offset: Offset(0, 5),
+              offset: Offset(0, 4),
               blurRadius: 0,
             ),
           ],
         ),
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.all(18),
+        child: Row(
           children: [
-            Row(
-              children: [
-                const Icon(Icons.map_rounded, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Explore Cultural Map',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'Cultural Spotlight',
                     style: GoogleFonts.fredoka(
-                      fontSize: 18,
+                      fontSize: 21,
                       fontWeight: FontWeight.w700,
                       color: AppColors.darkBrown,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.lightMint,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: AppColors.primaryTeal,
-                      width: 1.2,
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
                     ),
-                  ),
-                  child: Text(
-                    'Interactive',
-                    style: GoogleFonts.nunito(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
+                    decoration: BoxDecoration(
                       color: AppColors.primaryTeal,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // Mini Map preview visual
-            Container(
-              height: 110,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: const Color(0xFFDFF5E7),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.cardOutline, width: 1.4),
-              ),
-              child: Stack(
-                children: [
-                  // Stylized road canvas
-                  CustomPaint(
-                    size: Size.infinite,
-                    painter: _MiniMapRoadPainter(),
-                  ),
-                  // Cultural landmarks icons
-                  const Positioned(
-                    left: 30,
-                    top: 18,
-                    child: Icon(Icons.home_rounded, size: 18),
-                  ),
-                  const Positioned(
-                    right: 35,
-                    top: 22,
-                    child: Icon(Icons.account_balance_rounded, size: 20),
-                  ),
-                  const Positioned(
-                    left: 80,
-                    bottom: 16,
-                    child: Icon(Icons.restaurant_rounded, size: 18),
-                  ),
-                  const Positioned(
-                    right: 80,
-                    bottom: 20,
-                    child: Icon(Icons.palette_rounded, size: 18),
-                  ),
-
-                  // Central Smiling Pin Mascot
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: AppColors.coral,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0xFF9E4B3E),
-                          width: 1.6,
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x30000000),
-                            blurRadius: 6,
-                            offset: Offset(0, 3),
-                          ),
-                        ],
+                    child: Text(
+                      'Kuching Waterfront',
+                      style: GoogleFonts.nunito(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.white,
                       ),
-                      child: const Icon(Icons.location_on_rounded, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: List.generate(
+                      3,
+                      (index) => Container(
+                        width: index == 0 ? 18 : 8,
+                        height: 8,
+                        margin: const EdgeInsets.only(right: 5),
+                        decoration: BoxDecoration(
+                          color: index == 0
+                              ? AppColors.primaryTeal
+                              : AppColors.cardOutline.withValues(alpha: 0.25),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(width: 96, height: 130),
+          ],
+        ),
+      ),
+    );
+  }
 
-            // Explore Map Action Button
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: ElevatedButton(
-                onPressed: () {
-                  if (widget.onNavigateTab != null) {
-                    widget.onNavigateTab!(1); // Switch to Map tab
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.coral,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(
-                      color: Color(0xFF9E4B3E),
-                      width: 1.8,
+  Widget _buildQuickActionCards() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildQuickActionCard(
+              title: 'Explore Map',
+              description: 'Find cultural spots around you.',
+              action: 'Explore',
+              color: const Color(0xFFE8F6ED),
+              borderColor: const Color(0xFF83C89A),
+              onTap: () => widget.onNavigateTab?.call(1),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _buildQuickActionCard(
+              title: 'Begin Your Hunt',
+              description: 'Collect unique cultural treasures.',
+              action: 'Start',
+              color: const Color(0xFFFFF3DD),
+              borderColor: const Color(0xFFE4BF72),
+              onTap: () => widget.onNavigateTab?.call(3),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickActionCard({
+    required String title,
+    required String description,
+    required String action,
+    required Color color,
+    required Color borderColor,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 156,
+        padding: const EdgeInsets.all(11),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: borderColor, width: 1.4),
+          boxShadow: const [
+            BoxShadow(
+              color: AppColors.cardShadow,
+              offset: Offset(0, 4),
+              blurRadius: 0,
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _buildBlankImageSlot(
+                  width: 46,
+                  height: 46,
+                  color: color.withValues(alpha: 0.7),
+                  borderColor: borderColor,
+                  radius: 14,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.fredoka(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.darkBrown,
                     ),
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Expanded(
+              child: Text(
+                description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.nunito(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.secondaryText,
+                  height: 1.15,
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.bottomRight,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryTeal,
+                  borderRadius: BorderRadius.circular(14),
+                ),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Explore Map →',
-                      style: GoogleFonts.fredoka(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                      action,
+                      style: GoogleFonts.nunito(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.white,
                       ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 13,
+                      color: AppColors.white,
                     ),
                   ],
                 ),
@@ -606,7 +730,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: GestureDetector(
         onTap: () {
           if (widget.onNavigateTab != null) {
-            widget.onNavigateTab!(2); // Switch to Hunt tab
+            widget.onNavigateTab!(3); // Switch to Hunt tab
           }
         },
         child: Container(
@@ -634,9 +758,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   shape: BoxShape.circle,
                   border: Border.all(color: AppColors.cardOutline, width: 1.4),
                 ),
-                child: const Center(
-                  child: Text('🦜', style: TextStyle(fontSize: 22)),
-                ),
+                child: const SizedBox.expand(),
               ),
               const SizedBox(width: 12),
 
@@ -1065,42 +1187,4 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     );
   }
-}
-
-class _MiniMapRoadPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final roadPaint = Paint()
-      ..color = const Color(0xFFFFF7ED)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 20
-      ..strokeCap = StrokeCap.round;
-
-    final roadBorder = Paint()
-      ..color = const Color(0xFFD6CBC3)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 23
-      ..strokeCap = StrokeCap.round;
-
-    final path = Path()
-      ..moveTo(0, size.height * 0.45)
-      ..quadraticBezierTo(
-        size.width * 0.35,
-        size.height * 0.3,
-        size.width * 0.5,
-        size.height * 0.55,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.7,
-        size.height * 0.8,
-        size.width,
-        size.height * 0.65,
-      );
-
-    canvas.drawPath(path, roadBorder);
-    canvas.drawPath(path, roadPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -54,7 +54,9 @@ class MyApp extends StatelessWidget {
       // Returning users skip the splash/login flow.
       home: isLoggedIn ? const MainNavigation() : const SplashPage(),
       routes: {
-        '/main': (context) => const MainNavigation(),
+        '/main': (context) => MainNavigation(
+          isNewUser: ModalRoute.of(context)?.settings.arguments == true,
+        ),
         '/home': (context) => const MainNavigation(),
         '/homepage': (context) => const MainNavigation(),
         '/login': (context) => const LoginPage(),

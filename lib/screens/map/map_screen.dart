@@ -863,7 +863,7 @@ class _MapScreenState extends State<MapScreen> {
                       child: GestureDetector(
                         onTap: () {
                           Navigator.pop(ctx);
-                          widget.onNavigateTab?.call(2);
+                          widget.onNavigateTab?.call(3);
                         },
                         child: Container(
                           height: 48,

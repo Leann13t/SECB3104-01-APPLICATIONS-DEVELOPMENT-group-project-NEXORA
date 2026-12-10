@@ -65,7 +65,12 @@ class _RegisterPageState extends State<RegisterPage> {
             duration: Duration(seconds: 2),
           ),
         );
-        Navigator.pushNamedAndRemoveUntil(context, '/main', (route) => false);
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          '/main',
+          (route) => false,
+          arguments: true,
+        );
       case SignUpOutcome.needsEmailConfirmation:
         await _showConfirmEmailDialog(email);
         if (mounted) Navigator.pop(context, email);
