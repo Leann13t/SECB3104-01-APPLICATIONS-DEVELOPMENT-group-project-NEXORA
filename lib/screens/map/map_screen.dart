@@ -61,18 +61,21 @@ class _MapScreenState extends State<MapScreen> {
   };
   final Set<String> _bookmarkedDiscoveryIds = {};
 
+  static const double _minMapZoom = 2.0;
+  static const double _maxMapZoom = 19.0;
+
   double _currentZoom = 15.0;
+  bool _hasCenteredOnInitialGps = false;
+  bool _hasUserInteractedWithMap = false;
 
   @override
   void initState() {
     super.initState();
-    // Default to the first local discovery in Johor, Malaysia
-    _selectedDiscovery =
-        widget.initialSelectedDiscovery ??
-        _discoveries.firstWhere(
-          (d) => d.id == 'd_johor_heritage',
-          orElse: () => _discoveries.first,
-        );
+    // Show a preview card on open only when navigated with an explicit discovery.
+    _selectedDiscovery = widget.initialSelectedDiscovery;
+    if (_selectedDiscovery != null && _hasValidCoordinates(_selectedDiscovery!)) {
+      _hasCenteredOnInitialGps = true;
+    }
 
     _detectLiveGpsLocation();
     _fetchApprovedSupabaseDiscoveries();
@@ -89,7 +92,7 @@ class _MapScreenState extends State<MapScreen> {
   // Real-Time Live GPS Location Detection (Johor, Malaysia)
   // Queries real device sensors via Geolocator.
   // ---------------------------------------------------------------------------
-  Future<void> _detectLiveGpsLocation() async {
+  Future<void> _detectLiveGpsLocation({bool forceCenterCamera = false}) async {
     if (mounted) {
       setState(() {
         _isLocatingLiveGps = true;
@@ -136,16 +139,28 @@ class _MapScreenState extends State<MapScreen> {
       );
 
       if (mounted) {
+        final detectedLocation = LatLng(position.latitude, position.longitude);
         setState(() {
-          _liveLocation = LatLng(position.latitude, position.longitude);
+          _liveLocation = detectedLocation;
           _locationStatusText =
               'Live location: ${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)}';
           _isLocatingLiveGps = false;
           _hasLiveLocation = true;
         });
 
-        if (!_usePrototypeMap && _mapReady) {
-          _mapController.move(_liveLocation, 16.0);
+        final shouldAutoCenter =
+            forceCenterCamera ||
+            (!_hasCenteredOnInitialGps &&
+                !_hasUserInteractedWithMap &&
+                widget.initialSelectedDiscovery == null);
+
+        if (shouldAutoCenter && !_usePrototypeMap && _mapReady) {
+          _hasCenteredOnInitialGps = true;
+          final targetZoom = forceCenterCamera
+              ? 16.0
+              : _mapController.camera.zoom;
+          _currentZoom = targetZoom;
+          _mapController.move(detectedLocation, targetZoom);
         }
       }
     } catch (e) {
@@ -232,6 +247,19 @@ class _MapScreenState extends State<MapScreen> {
     }).toList();
   }
 
+  bool _hasValidCoordinates(Discovery discovery) {
+    final lat = discovery.latitude;
+    final lng = discovery.longitude;
+    return lat != null &&
+        lng != null &&
+        lat.isFinite &&
+        lng.isFinite &&
+        lat >= -90.0 &&
+        lat <= 90.0 &&
+        lng >= -180.0 &&
+        lng <= 180.0;
+  }
+
   // ---------------------------------------------------------------------------
   // Map Markers
   // ---------------------------------------------------------------------------
@@ -239,8 +267,11 @@ class _MapScreenState extends State<MapScreen> {
     final markers = <Marker>[];
 
     for (final discovery in _filteredDiscoveries) {
-      final lat = discovery.latitude ?? _liveLocation.latitude;
-      final lng = discovery.longitude ?? _liveLocation.longitude;
+      if (!_hasValidCoordinates(discovery)) {
+        continue;
+      }
+      final lat = discovery.latitude!;
+      final lng = discovery.longitude!;
 
       markers.add(
         Marker(
@@ -248,9 +279,10 @@ class _MapScreenState extends State<MapScreen> {
           width: 44,
           height: 48,
           child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: () {
               setState(() => _selectedDiscovery = discovery);
-              _centerOnLocation(lat, lng);
+              _ensureMarkerVisible(LatLng(lat, lng));
             },
             child: Icon(
               Icons.location_on_rounded,
@@ -310,10 +342,27 @@ class _MapScreenState extends State<MapScreen> {
   // ---------------------------------------------------------------------------
   // Camera & Navigation Actions
   // ---------------------------------------------------------------------------
-  void _centerOnLocation(double lat, double lng, {double zoom = 16.0}) {
-    _currentZoom = zoom;
-    if (!_usePrototypeMap && _mapReady) {
-      _mapController.move(LatLng(lat, lng), zoom);
+  void _ensureMarkerVisible(LatLng point) {
+    if (_usePrototypeMap || !_mapReady || !mounted) return;
+    final camera = _mapController.camera;
+    final size = camera.nonRotatedSize;
+    if (size.isEmpty) return;
+
+    final markerOffset = camera.latLngToScreenOffset(point);
+    final padding = MediaQuery.paddingOf(context);
+    final topSafeLimit = padding.top + 165.0;
+    final bottomSafeLimit =
+        size.height - (74.0 + (padding.bottom > 8.0 ? padding.bottom : 8.0) + 215.0);
+
+    final isObscuredHorizontally =
+        markerOffset.dx < 24.0 || markerOffset.dx > size.width - 24.0;
+    final isObscuredVertically =
+        markerOffset.dy < topSafeLimit || markerOffset.dy > bottomSafeLimit;
+
+    if (isObscuredHorizontally || isObscuredVertically) {
+      // Pan gently at the user's current zoom so the marker is clearly visible
+      // above the discovery preview card without changing zoom.
+      _mapController.move(point, camera.zoom);
     }
   }
 
@@ -323,8 +372,10 @@ class _MapScreenState extends State<MapScreen> {
         () => _prototypeMapScale = (_prototypeMapScale + 0.2).clamp(0.7, 2.5),
       );
     } else if (_mapReady) {
-      setState(() => _currentZoom = (_currentZoom + 1).clamp(3.0, 20.0));
-      _mapController.move(_mapController.camera.center, _currentZoom);
+      final currentZoom = _mapController.camera.zoom;
+      final targetZoom = (currentZoom + 1.0).clamp(_minMapZoom, _maxMapZoom);
+      _currentZoom = targetZoom;
+      _mapController.move(_mapController.camera.center, targetZoom);
     }
   }
 
@@ -334,13 +385,15 @@ class _MapScreenState extends State<MapScreen> {
         () => _prototypeMapScale = (_prototypeMapScale - 0.2).clamp(0.7, 2.5),
       );
     } else if (_mapReady) {
-      setState(() => _currentZoom = (_currentZoom - 1).clamp(3.0, 20.0));
-      _mapController.move(_mapController.camera.center, _currentZoom);
+      final currentZoom = _mapController.camera.zoom;
+      final targetZoom = (currentZoom - 1.0).clamp(_minMapZoom, _maxMapZoom);
+      _currentZoom = targetZoom;
+      _mapController.move(_mapController.camera.center, targetZoom);
     }
   }
 
   Future<void> _recenterToCurrentLocation() async {
-    await _detectLiveGpsLocation();
+    await _detectLiveGpsLocation(forceCenterCamera: true);
     if (!mounted) return;
 
     setState(() {
@@ -349,6 +402,7 @@ class _MapScreenState extends State<MapScreen> {
     });
 
     if (!_usePrototypeMap && _mapReady && _hasLiveLocation) {
+      _hasCenteredOnInitialGps = true;
       _currentZoom = 16.0;
       _mapController.move(_liveLocation, _currentZoom);
     }
@@ -367,8 +421,18 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _openExternalDirections(Discovery discovery) async {
-    final lat = discovery.latitude ?? _liveLocation.latitude;
-    final lng = discovery.longitude ?? _liveLocation.longitude;
+    if (!_hasValidCoordinates(discovery)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Coordinates unavailable for ${discovery.title}'),
+          backgroundColor: AppColors.coral,
+        ),
+      );
+      return;
+    }
+    final lat = discovery.latitude!;
+    final lng = discovery.longitude!;
     final Uri googleMapsUrl = Uri.parse(
       'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng',
     );
@@ -884,50 +948,96 @@ class _MapScreenState extends State<MapScreen> {
   // ---------------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
+    final double topInset = MediaQuery.paddingOf(context).top;
+    final double bottomInset = MediaQuery.paddingOf(context).bottom;
+    final double navBarClearance =
+        74.0 + (bottomInset > 8.0 ? bottomInset : 8.0) + 8.0;
+
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: Stack(
-        children: [
-          // 1. Interactive Prototype Map Body (Default) or Google Map (toggled)
-          Positioned.fill(child: _buildMapBody()),
+      body: SizedBox.expand(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final bool isWideScreen = constraints.maxWidth > 600;
+            final double cardBottom = navBarClearance;
+            final double maxControlsBottom =
+                (constraints.maxHeight - topInset - 162.0 - 186.0).clamp(
+                  cardBottom + 12,
+                  double.infinity,
+                );
+            final double controlsBottom = _selectedDiscovery != null
+                ? (cardBottom + 206).clamp(cardBottom + 12, maxControlsBottom)
+                : navBarClearance + 14;
 
-          // 2. Top Header & Search Bar Overlay (matching Image 1)
-          SafeArea(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+            return Stack(
+              fit: StackFit.expand,
               children: [
-                _buildTopHeader(),
-                const SizedBox(height: 6),
-                _buildSearchBar(),
-                const SizedBox(height: 6),
-                _buildCategoryPills(),
+                // 1. Map Body (fills 100% of the screen)
+                Positioned.fill(child: _buildMapBody()),
 
-                // Hunt Location Reached Banner (matching Image 3)
-                if (_isNearHuntLocation && _nearbyCreature != null)
-                  _buildHuntLocationReachedBanner(_nearbyCreature!),
+                // 2. Top Header & Search Bar Overlay (pinned to top)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: isWideScreen ? 560 : double.infinity,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildTopHeader(),
+                            const SizedBox(height: 6),
+                            _buildSearchBar(),
+                            const SizedBox(height: 6),
+                            _buildCategoryPills(),
+
+                            // Hunt Location Reached Banner (matching Image 3)
+                            if (_isNearHuntLocation && _nearbyCreature != null)
+                              _buildHuntLocationReachedBanner(_nearbyCreature!),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // 3. Floating Right-Side Controls: Target, Zoom In, Zoom Out
+                Positioned(
+                  right: 16,
+                  bottom: controlsBottom,
+                  child: _buildFloatingControls(),
+                ),
+
+                // 4. Pop-up Cultural Discovery Preview Card
+                // Positioned cleanly above the floating bottom navigation bar
+                if (_selectedDiscovery != null)
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: cardBottom,
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: isWideScreen ? 480 : double.infinity,
+                        ),
+                        child: _buildSelectedDiscoveryCard(
+                          _selectedDiscovery!,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
-            ),
-          ),
-
-          // 3. Floating Right-Side Controls: Target, Zoom In, Zoom Out (Image 1)
-          Positioned(
-            right: 16,
-            bottom: _selectedDiscovery != null ? 245 : 96,
-            child: _buildFloatingControls(),
-          ),
-
-          // 4. Pop-up Cultural Discovery Preview Card (matching Image 1)
-          // Positioned right above bottom navigation bar, fitting the scale!
-          if (_selectedDiscovery != null)
-            Positioned(
-              left: 14,
-              right: 14,
-              bottom:
-                  84, // Clean floating position right above bottom navigation
-              child: _buildSelectedDiscoveryCard(_selectedDiscovery!),
-            ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -937,45 +1047,74 @@ class _MapScreenState extends State<MapScreen> {
   // ---------------------------------------------------------------------------
   Widget _buildMapBody() {
     if (_usePrototypeMap) {
-      return _buildInteractivePrototypeMap();
+      return SizedBox.expand(child: _buildInteractivePrototypeMap());
     }
 
-    return FlutterMap(
-      mapController: _mapController,
-      options: MapOptions(
-        initialCenter: _liveLocation,
-        initialZoom: _currentZoom,
-        onMapReady: () {
-          _mapReady = true;
-          if (_hasLiveLocation) {
-            _mapController.move(_liveLocation, _currentZoom);
-          }
-        },
-        onTap: (_, _) {
-          if (_selectedDiscovery != null) {
-            setState(() => _selectedDiscovery = null);
-          }
-        },
-      ),
-      children: [
-        TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'com.example.nexora',
+    final initialDiscovery = widget.initialSelectedDiscovery;
+    final LatLng initialCenter =
+        (initialDiscovery != null && _hasValidCoordinates(initialDiscovery))
+        ? LatLng(initialDiscovery.latitude!, initialDiscovery.longitude!)
+        : _liveLocation;
+
+    return SizedBox.expand(
+      child: FlutterMap(
+        mapController: _mapController,
+        options: MapOptions(
+          initialCenter: initialCenter,
+          initialZoom: _currentZoom,
+          minZoom: _minMapZoom,
+          maxZoom: _maxMapZoom,
+          interactionOptions: const InteractionOptions(
+            flags: InteractiveFlag.drag |
+                InteractiveFlag.flingAnimation |
+                InteractiveFlag.pinchMove |
+                InteractiveFlag.pinchZoom |
+                InteractiveFlag.doubleTapZoom |
+                InteractiveFlag.doubleTapDragZoom |
+                InteractiveFlag.scrollWheelZoom,
+          ),
+          onMapReady: () {
+            _mapReady = true;
+            if (_hasLiveLocation &&
+                !_hasCenteredOnInitialGps &&
+                !_hasUserInteractedWithMap &&
+                widget.initialSelectedDiscovery == null) {
+              _hasCenteredOnInitialGps = true;
+              _mapController.move(_liveLocation, _currentZoom);
+            }
+          },
+          onPositionChanged: (camera, hasGesture) {
+            _currentZoom = camera.zoom;
+            if (hasGesture) {
+              _hasUserInteractedWithMap = true;
+            }
+          },
+          onTap: (_, _) {
+            if (_selectedDiscovery != null) {
+              setState(() => _selectedDiscovery = null);
+            }
+          },
         ),
-        MarkerLayer(markers: _buildMapMarkers()),
-        RichAttributionWidget(
-          alignment: AttributionAlignment.bottomRight,
-          attributions: [
-            TextSourceAttribution(
-              '© OpenStreetMap contributors',
-              onTap: () => launchUrl(
-                Uri.https('www.openstreetmap.org', '/copyright'),
-                mode: LaunchMode.externalApplication,
+        children: [
+          TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'com.example.nexora',
+          ),
+          MarkerLayer(markers: _buildMapMarkers()),
+          RichAttributionWidget(
+            alignment: AttributionAlignment.bottomRight,
+            attributions: [
+              TextSourceAttribution(
+                '© OpenStreetMap contributors',
+                onTap: () => launchUrl(
+                  Uri.https('www.openstreetmap.org', '/copyright'),
+                  mode: LaunchMode.externalApplication,
+                ),
               ),
-            ),
-          ],
-        ),
-      ],
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -1634,6 +1773,31 @@ class _MapScreenState extends State<MapScreen> {
                             color: isBookmarked
                                 ? AppColors.coral
                                 : const Color(0xFF5A4D47),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        GestureDetector(
+                          key: const Key('close_discovery_preview_button'),
+                          onTap: () {
+                            setState(() => _selectedDiscovery = null);
+                          },
+                          behavior: HitTestBehavior.opaque,
+                          child: Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF3ECE6),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: const Color(0xFF5A4D47),
+                                width: 1.2,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 15,
+                              color: Color(0xFF5A4D47),
+                            ),
                           ),
                         ),
                       ],
