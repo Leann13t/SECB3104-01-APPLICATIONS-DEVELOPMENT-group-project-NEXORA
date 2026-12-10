@@ -5,6 +5,9 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:nexora/core/models/discovery_model.dart';
 import 'package:nexora/main.dart';
 import 'package:nexora/screens/map/map_screen.dart';
+import 'package:nexora/viewmodels/app_data.dart';
+
+import 'fakes.dart';
 
 void main() {
   testWidgets('App smoke test - verifies SplashPage renders', (
@@ -22,7 +25,12 @@ void main() {
   testWidgets('Map screen hides preview card by default and opens on marker tap', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: MapScreen()));
+    // Discoveries now come from Supabase; give the map sample data through
+    // a fake service.
+    final data = await tester.runAsync(loadedGuestAppData);
+    await tester.pumpWidget(
+      AppScope(data: data!, child: const MaterialApp(home: MapScreen())),
+    );
     await tester.pump();
 
     final mapFinder = find.byType(FlutterMap);
