@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_map/flutter_map.dart';
 
+import 'package:nexora/core/models/discovery_model.dart';
 import 'package:nexora/main.dart';
 import 'package:nexora/screens/map/map_screen.dart';
 
@@ -18,14 +19,60 @@ void main() {
     expect(find.text('Get Started'), findsOneWidget);
   });
 
-  testWidgets('Map screen displays the live-capable OpenStreetMap', (
+  testWidgets('Map screen hides preview card by default and opens on marker tap', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: MapScreen()));
     await tester.pump();
 
-    expect(find.byType(FlutterMap), findsOneWidget);
+    final mapFinder = find.byType(FlutterMap);
+    expect(mapFinder, findsOneWidget);
     expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
+
+    final Size screenSize = tester.getSize(find.byType(MaterialApp));
+    final Size mapSize = tester.getSize(mapFinder);
+    expect(mapSize.width, equals(screenSize.width));
+    expect(mapSize.height, equals(screenSize.height));
+
+    // No discovery preview card on default open
+    expect(find.text('View Details ->'), findsNothing);
+    expect(find.text('Directions'), findsNothing);
+
+    // Tap a discovery marker to show preview card
+    final markerFinder = find.byIcon(Icons.location_on_rounded);
+    expect(markerFinder, findsWidgets);
+    await tester.tap(markerFinder.first);
+    await tester.pump();
+
+    expect(find.text('View Details ->'), findsOneWidget);
+    expect(find.text('Directions'), findsOneWidget);
+
+    // Close button dismisses preview card
+    await tester.tap(find.byKey(const Key('close_discovery_preview_button')));
+    await tester.pump();
+
+    expect(find.text('View Details ->'), findsNothing);
+
+    // Dragging the map in multiple directions works smoothly without exceptions
+    await tester.drag(mapFinder, const Offset(120, 0));
+    await tester.pump();
+    await tester.drag(mapFinder, const Offset(-120, 80));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Map screen shows preview card when initialSelectedDiscovery is set', (
+    WidgetTester tester,
+  ) async {
+    final sample = Discovery.placeholderDiscoveries.first;
+    await tester.pumpWidget(
+      MaterialApp(home: MapScreen(initialSelectedDiscovery: sample)),
+    );
+    await tester.pump();
+
+    expect(find.text(sample.title), findsOneWidget);
+    expect(find.text('View Details ->'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
