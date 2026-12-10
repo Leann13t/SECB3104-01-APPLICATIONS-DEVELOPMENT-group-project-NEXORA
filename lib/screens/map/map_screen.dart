@@ -3,12 +3,12 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/models/creature_model.dart';
 import '../../core/models/discovery_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../viewmodels/app_data.dart';
 
 class MapScreen extends StatefulWidget {
   final Discovery? initialSelectedDiscovery;
@@ -24,7 +24,7 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> {
+class _MapScreenState extends State<MapScreen> with AppDataListener {
   final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
 
@@ -45,21 +45,12 @@ class _MapScreenState extends State<MapScreen> {
   bool _isLocatingLiveGps = false;
   bool _hasLiveLocation = false;
 
-  // Supabase community discoveries (strictly approved only!)
-  List<Discovery> _discoveries = Discovery.placeholderDiscoveries;
+  // Approved community discoveries, shared with Home (loaded from Supabase).
+  List<Discovery> get _discoveries => appData.discoveries.feed;
 
   // Hunt proximity feature
   bool _isNearHuntLocation = false;
   CulturalCreature? _nearbyCreature;
-  final Set<String> _collectedCreatureIds = {
-    'c_taiyaki',
-    'c_maneki',
-    'c_burger',
-    'c_bao',
-    'c_elephant',
-    'c_owl',
-  };
-  final Set<String> _bookmarkedDiscoveryIds = {};
 
   static const double _minMapZoom = 2.0;
   static const double _maxMapZoom = 19.0;
@@ -78,8 +69,6 @@ class _MapScreenState extends State<MapScreen> {
     }
 
     _detectLiveGpsLocation();
-    _fetchApprovedSupabaseDiscoveries();
-    _initUserCollectiblesFromSupabase();
   }
 
   @override
@@ -172,58 +161,6 @@ class _MapScreenState extends State<MapScreen> {
           _hasLiveLocation = false;
         });
       }
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Supabase Data Fetching: Strictly Approved Records Only (is_approved == true)
-  // ---------------------------------------------------------------------------
-  Future<void> _fetchApprovedSupabaseDiscoveries() async {
-    try {
-      final client = Supabase.instance.client;
-      final response = await client
-          .from('discoveries')
-          .select()
-          .eq('is_approved', true)
-          .timeout(const Duration(seconds: 4));
-
-      if (response.isNotEmpty && mounted) {
-        final List<Discovery> loaded = [];
-        for (final row in response) {
-          loaded.add(Discovery.fromMap(row));
-        }
-
-        if (loaded.isNotEmpty) {
-          setState(() {
-            _discoveries = loaded;
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('Supabase discovery query note (using curated dataset): $e');
-    }
-  }
-
-  Future<void> _initUserCollectiblesFromSupabase() async {
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      if (user != null) {
-        final response = await Supabase.instance.client
-            .from('user_collectibles')
-            .select('collectible_id')
-            .eq('user_id', user.id);
-
-        if (response.isNotEmpty && mounted) {
-          final ids = response
-              .map((r) => r['collectible_id'].toString())
-              .toSet();
-          setState(() {
-            _collectedCreatureIds.addAll(ids);
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('User collectibles fetch note: $e');
     }
   }
 
@@ -475,7 +412,8 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _collectCreature(CulturalCreature creature) async {
-    if (_collectedCreatureIds.contains(creature.id)) {
+    final collection = appData.collection;
+    if (collection.isCollected(creature.id)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('${creature.name} is already in your Hunt collection'),
@@ -485,21 +423,18 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
 
-    setState(() {
-      _collectedCreatureIds.add(creature.id);
-    });
-
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      if (user != null) {
-        await Supabase.instance.client.from('user_collectibles').insert({
-          'user_id': user.id,
-          'collectible_id': creature.id,
-          'collected_at': DateTime.now().toIso8601String(),
-        });
-      }
-    } catch (e) {
-      debugPrint('Supabase user_collectibles insert note: $e');
+    final saved = await collection.collect(creature);
+    if (!mounted) return;
+    if (!saved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            collection.lastError ?? 'Could not save ${creature.name}.',
+          ),
+          backgroundColor: AppColors.coral,
+        ),
+      );
+      return;
     }
 
     if (mounted) {
@@ -514,6 +449,29 @@ class _MapScreenState extends State<MapScreen> {
         ),
       );
     }
+  }
+
+  Future<void> _toggleBookmark(Discovery discovery) async {
+    final discoveries = appData.discoveries;
+    final nowSaved = await discoveries.toggleSaved(discovery);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            nowSaved == null
+                ? (discoveries.lastError ?? 'Could not update bookmark.')
+                : nowSaved
+                ? 'Saved ${discovery.title} to your bookmarks'
+                : 'Removed ${discovery.title} from your bookmarks',
+          ),
+          backgroundColor: nowSaved == null
+              ? AppColors.coral
+              : AppColors.primary,
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 
   void _showHuntEncounterModal(CulturalCreature creature) {
@@ -1664,7 +1622,7 @@ class _MapScreenState extends State<MapScreen> {
   // Replaced emoji with empty image link slot ready for user image insert!
   // ---------------------------------------------------------------------------
   Widget _buildSelectedDiscoveryCard(Discovery discovery) {
-    final isBookmarked = _bookmarkedDiscoveryIds.contains(discovery.id);
+    final isBookmarked = appData.discoveries.isSaved(discovery.id);
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
@@ -1756,15 +1714,7 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                         ),
                         GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              if (isBookmarked) {
-                                _bookmarkedDiscoveryIds.remove(discovery.id);
-                              } else {
-                                _bookmarkedDiscoveryIds.add(discovery.id);
-                              }
-                            });
-                          },
+                          onTap: () => _toggleBookmark(discovery),
                           child: Icon(
                             isBookmarked
                                 ? Icons.bookmark_rounded
