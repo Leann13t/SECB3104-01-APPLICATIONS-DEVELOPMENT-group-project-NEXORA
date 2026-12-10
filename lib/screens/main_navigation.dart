@@ -35,7 +35,13 @@ class _MainNavigationState extends State<MainNavigation> {
 
     return Scaffold(
       extendBody: true, // Allows body content to scroll behind floating nav bar
-      body: IndexedStack(index: _currentIndex, children: screens),
+      body: SizedBox.expand(
+        child: IndexedStack(
+          index: _currentIndex,
+          sizing: StackFit.expand,
+          children: screens,
+        ),
+      ),
       bottomNavigationBar: SafeArea(
         top: false,
         minimum: const EdgeInsets.only(bottom: 8),
@@ -54,11 +60,6 @@ class _MainNavigationState extends State<MainNavigation> {
         borderRadius: BorderRadius.circular(33),
         border: Border.all(color: const Color(0xFF5A4D47), width: 1.8),
         boxShadow: const [
-          BoxShadow(
-            color: Color(0x1E000000),
-            offset: Offset(0, 6),
-            blurRadius: 16,
-          ),
           BoxShadow(
             color: Color(0xFFD6CBC3),
             offset: Offset(0, 4),
