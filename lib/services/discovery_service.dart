@@ -110,6 +110,22 @@ class DiscoveryService {
     return Discovery.fromMap(row);
   }
 
+  /// Asks the `review-discovery` Edge Function to have the AI check a
+  /// pending post, and returns the post with the verdict (approved or
+  /// rejected). Throws if the review could not run; the post then stays
+  /// "In Review".
+  Future<Discovery> requestAiReview(String discoveryId) async {
+    final response = await _client.functions.invoke(
+      'review-discovery',
+      body: {'id': discoveryId},
+    );
+    final data = response.data;
+    if (data is! Map<String, dynamic> || data['id'] == null) {
+      throw StateError('Unexpected AI review response: $data');
+    }
+    return Discovery.fromMap(data);
+  }
+
   /// Deletes one of the user's discoveries and its photo.
   Future<void> delete(Discovery discovery) async {
     await _client.from(_table).delete().eq('id', discovery.id);
