@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../settings_screen.dart';
 
 import '../../core/models/discovery_model.dart';
 import '../../core/models/progress_model.dart';
@@ -516,7 +517,14 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
           ],
         ),
         GestureDetector(
-          onTap: _openEditProfile,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const SettingsScreen(),
+              ),
+            );
+          },
           child: Container(
             width: 42,
             height: 42,
