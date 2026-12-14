@@ -70,6 +70,21 @@ class FakeDiscoveryService implements DiscoveryService {
     return updated;
   }
 
+  /// Stand-in for the AI verdict: approves by default. Set to reject a
+  /// post, or to throw to simulate the review being unavailable.
+  Discovery Function(Discovery pending) reviewer = (d) =>
+      d.copyWith(isApproved: true, reviewNote: 'Looks like a cultural spot.');
+  int reviewCalls = 0;
+
+  @override
+  Future<Discovery> requestAiReview(String discoveryId) async {
+    reviewCalls++;
+    final index = rows.indexWhere((d) => d.id == discoveryId);
+    final reviewed = reviewer(rows[index]);
+    rows[index] = reviewed;
+    return reviewed;
+  }
+
   @override
   Future<void> delete(Discovery discovery) async {
     _maybeFail();

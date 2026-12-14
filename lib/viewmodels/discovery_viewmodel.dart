@@ -20,6 +20,7 @@ class DiscoveryViewModel extends ChangeNotifier {
   bool _hasLoaded = false;
   String? _loadError;
   String? _lastError;
+  String? _reviewError;
 
   /// Approved discoveries everyone can see.
   List<Discovery> get feed => _feed;
@@ -45,6 +46,10 @@ class DiscoveryViewModel extends ChangeNotifier {
 
   /// Error from the last create/update/delete/bookmark action.
   String? get lastError => _lastError;
+
+  /// Set when the last save worked but the AI review could not run, so the
+  /// post is still "In Review". Cleared by the next save or review.
+  String? get reviewError => _reviewError;
 
   bool isOwnedByMe(Discovery d) => d.isOwnedBy(_userId);
 
@@ -91,11 +96,12 @@ class DiscoveryViewModel extends ChangeNotifier {
   // Create / update / delete
   // ---------------------------------------------------------------------------
 
-  /// Returns the saved discovery, or null on failure (see [lastError]).
+  /// Saves a new post, then has the AI review it. Returns the post with
+  /// its review result, or null if saving failed (see [lastError]).
   Future<Discovery?> create(Discovery draft, {Uint8List? photo}) async {
     final userId = _userId;
     if (userId == null) return _failNull(signInRequiredMessage);
-    return _guard(() async {
+    final created = await _guard(() async {
       final created = await _service.create(
         userId: userId,
         draft: draft,
@@ -104,6 +110,7 @@ class DiscoveryViewModel extends ChangeNotifier {
       _mine = [created, ..._mine];
       return created;
     });
+    return created == null ? null : review(created);
   }
 
   /// Returns the updated discovery, or null on failure (see [lastError]).
@@ -115,7 +122,7 @@ class DiscoveryViewModel extends ChangeNotifier {
   }) async {
     final userId = _userId;
     if (userId == null) return _failNull(signInRequiredMessage);
-    return _guard(() async {
+    final updated = await _guard(() async {
       final updated = await _service.update(
         userId: userId,
         original: original,
@@ -123,13 +130,43 @@ class DiscoveryViewModel extends ChangeNotifier {
         newPhoto: newPhoto,
         removePhoto: removePhoto,
       );
-      _mine = _replace(_mine, updated);
-      // Edited content goes back to review, so it leaves the public feed.
-      _feed = updated.isApproved
-          ? _replace(_feed, updated)
-          : _feed.where((d) => d.id != updated.id).toList();
+      _applyReviewState(updated);
       return updated;
     });
+    if (updated == null || !updated.isPending) return updated;
+    return review(updated);
+  }
+
+  /// Has the AI review a pending post (also used to retry a review that
+  /// could not run). Always returns the post: with the verdict, or still
+  /// pending if the review failed (see [reviewError]).
+  Future<Discovery> review(Discovery discovery) async {
+    _reviewError = null;
+    if (!discovery.isPending) return discovery;
+    try {
+      final reviewed = await _service.requestAiReview(discovery.id);
+      _applyReviewState(reviewed);
+      notifyListeners();
+      return reviewed;
+    } catch (e) {
+      debugPrint('AI review error: $e');
+      _reviewError =
+          'Saved, but the AI review could not run. Your post stays In Review; '
+          'you can retry it from your profile.';
+      notifyListeners();
+      return discovery;
+    }
+  }
+
+  /// Puts [d] into "mine", and into the public feed only if approved.
+  void _applyReviewState(Discovery d) {
+    _mine = _replace(_mine, d);
+    final inFeed = _feed.any((f) => f.id == d.id);
+    if (d.isApproved) {
+      _feed = inFeed ? _replace(_feed, d) : [d, ..._feed];
+    } else if (inFeed) {
+      _feed = _feed.where((f) => f.id != d.id).toList();
+    }
   }
 
   /// Returns true when deleted.

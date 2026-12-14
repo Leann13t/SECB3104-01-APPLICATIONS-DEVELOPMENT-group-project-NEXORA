@@ -23,6 +23,12 @@ class AuthService {
   static const String _profilesTable = 'profiles';
   static const String _oauthRedirect = 'io.supabase.nexora://login-callback';
 
+  /// Where Supabase sends the user back after Google login or an email
+  /// confirmation link. On web it is the origin the app is served from; that
+  /// URL must be in Supabase's allowed Redirect URLs, or Supabase falls back
+  /// to the project's Site URL. On mobile it is the app's deep link.
+  static String get _redirectUrl => kIsWeb ? Uri.base.origin : _oauthRedirect;
+
   User? get currentUser => _client.auth.currentUser;
   Session? get currentSession => _client.auth.currentSession;
   Stream<AuthState> get authStateChanges => _client.auth.onAuthStateChange;
@@ -54,6 +60,8 @@ class AuthService {
       email: email,
       password: password,
       data: {'username': username},
+      // Where the "confirm your email" link sends the user afterwards.
+      emailRedirectTo: _redirectUrl,
     );
     final user = response.user;
     if (user == null) {
@@ -104,7 +112,7 @@ class AuthService {
   Future<void> signInWithGoogle() async {
     await _client.auth.signInWithOAuth(
       OAuthProvider.google,
-      redirectTo: kIsWeb ? null : _oauthRedirect,
+      redirectTo: _redirectUrl,
     );
   }
 

@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../../core/models/discovery_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/camera_capture_dialog.dart';
 import '../../viewmodels/app_data.dart';
 
 class UploadScreen extends StatefulWidget {
@@ -87,12 +88,16 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
     });
 
     try {
-      final XFile? file = await _imagePicker.pickImage(
-        source: source,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 85,
-      );
+      // In a browser, image_picker's "camera" source is only a file chooser,
+      // so open a live camera view instead. Phones use their native camera.
+      final XFile? file = source == ImageSource.camera && kIsWeb
+          ? await CameraCaptureDialog.show(context)
+          : await _imagePicker.pickImage(
+              source: source,
+              maxWidth: 1600,
+              maxHeight: 1600,
+              imageQuality: 85,
+            );
 
       if (file == null) {
         setState(() => _isPickingImage = false);
@@ -340,20 +345,55 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
       return;
     }
 
+    final reviewError = discoveries.reviewError;
     if (_isEditing) {
       _showMessage(
-        saved.isApproved
-            ? 'Changes saved.'
-            : 'Changes saved. Your post is back in review.',
-        isError: false,
+        reviewError ??
+            (saved.isApproved
+                ? 'Changes saved and approved by AI review.'
+                : saved.isRejected
+                ? 'Changes saved, but the AI review rejected them: '
+                      '${saved.reviewNote ?? ''}'
+                : 'Changes saved. Your post is in review.'),
+        isError: !saved.isApproved,
       );
       Navigator.pop(context, saved);
     } else {
-      _showSuccessDialog();
+      _showSuccessDialog(saved, reviewError);
     }
   }
 
-  void _showSuccessDialog() {
+  void _showSuccessDialog(Discovery saved, String? reviewError) {
+    final String heading;
+    final String status;
+    final Color statusColor;
+    final Color statusBackground;
+    final String explanation;
+    if (saved.isApproved) {
+      heading = 'Discovery Published';
+      status = 'Status: Approved ✓';
+      statusColor = const Color(0xFF2E856E);
+      statusBackground = const Color(0xFFD4F6E6);
+      explanation =
+          '${saved.reviewNote ?? 'The AI review approved your discovery.'} '
+          'It now appears on the public map.';
+    } else if (saved.isRejected) {
+      heading = 'Discovery Not Accepted';
+      status = 'Status: Rejected ✕';
+      statusColor = const Color(0xFFB4483A);
+      statusBackground = const Color(0xFFFBE3DF);
+      explanation =
+          '${saved.reviewNote ?? 'The AI review found this post is not a cultural place.'} '
+          'You can edit it from your profile and it will be checked again.';
+    } else {
+      heading = 'Submission Received';
+      status = 'Status: In Review ⏳';
+      statusColor = const Color(0xFF7A6014);
+      statusBackground = const Color(0xFFFFF0D1);
+      explanation =
+          reviewError ?? 'Your discovery is waiting for the AI review.';
+    }
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -368,11 +408,12 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
           children: [
             const SizedBox(height: 10),
             Text(
-              'Submission Received',
+              heading,
+              textAlign: TextAlign.center,
               style: GoogleFonts.fredoka(
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
-                color: AppColors.primary,
+                color: saved.isRejected ? statusColor : AppColors.primary,
               ),
             ),
             const SizedBox(height: 12),
@@ -408,22 +449,22 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFF0D1),
+                color: statusBackground,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2C46E)),
+                border: Border.all(color: statusColor),
               ),
               child: Text(
-                'Status: In Review ⏳',
+                status,
                 style: GoogleFonts.fredoka(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: const Color(0xFF7A6014),
+                  color: statusColor,
                 ),
               ),
             ),
             const SizedBox(height: 12),
             Text(
-              'Your discovery will be reviewed by community curators for cultural authenticity. Once verified, it will appear on the public map and earn Contributor Badges.',
+              explanation,
               textAlign: TextAlign.center,
               style: GoogleFonts.nunito(
                 fontSize: 12,
@@ -605,7 +646,7 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
               ),
               const SizedBox(height: 2),
               Text(
-                _isEditing ? 'Saving changes sends your post back for review.' : 'Submit authentic local food, heritage, murals or crafts.',
+                _isEditing ? 'Saving changes runs the AI review again.' : 'Submit authentic local food, heritage, murals or crafts.',
                 style: GoogleFonts.nunito(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -1321,7 +1362,7 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Community Curator Review',
+                  'Automatic AI Review',
                   style: GoogleFonts.fredoka(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -1330,7 +1371,7 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Community submissions initially have Pending Review status. Once verified for authenticity, places appear publicly on the Cultural Map. Curated Hunt collectibles are curated separately by the LoraGuide team.',
+                  'When you submit, AI checks your photo and description. Food spots, heritage sites, murals, crafts and other cultural attractions appear on the Cultural Map right away; unrelated posts are rejected with a reason. Curated Hunt collectibles are curated separately by the LoraGuide team.',
                   style: GoogleFonts.nunito(
                     fontSize: 11.5,
                     color: const Color(0xFF4A6B65),
@@ -1367,13 +1408,27 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
         ),
         child: Center(
           child: _isSubmitting
-              ? const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Saving & AI checking...',
+                      style: GoogleFonts.fredoka(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
                 )
               : Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -1387,7 +1442,7 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
                     Text(
                       _isEditing
                           ? 'Save Changes'
-                          : 'Submit Discovery for Review',
+                          : 'Submit Discovery',
                       style: GoogleFonts.fredoka(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
