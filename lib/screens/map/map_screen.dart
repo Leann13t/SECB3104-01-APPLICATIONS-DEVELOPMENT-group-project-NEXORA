@@ -1,4 +1,8 @@
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -36,6 +40,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
 
   bool _usePrototypeMap = false;
   bool _mapReady = false;
+  bool _hoverPan = kIsWeb;
 
   // Interactive Prototype Map Pan & Zoom states
   Offset _mapPanOffset = Offset.zero;
@@ -1005,6 +1010,39 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
   // ---------------------------------------------------------------------------
   // 1. Map Body: OpenStreetMap or offline illustrated map
   // ---------------------------------------------------------------------------
+  void _panCamera(Offset delta) {
+    _hasUserInteractedWithMap = true;
+    final camera = _mapController.camera;
+    final center = camera.nonRotatedSize.center(Offset.zero);
+    _mapController.move(
+      camera.screenOffsetToLatLng(center + delta),
+      camera.zoom,
+    );
+  }
+
+  void _handleMapScroll(PointerSignalEvent event) {
+    if (event is PointerScaleEvent && event.scale > 0) {
+      GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+        final camera = _mapController.camera;
+        final zoom = (camera.zoom + math.log(event.scale) / math.ln2)
+            .clamp(_minMapZoom, _maxMapZoom);
+        _hasUserInteractedWithMap = true;
+        _mapController.move(camera.focusedZoomCenter(event.localPosition, zoom), zoom);
+      });
+      return;
+    }
+    // In hover mode, leave scrolling to FlutterMap for zooming.
+    if (_hoverPan) return;
+    if (event is! PointerScrollEvent || HardwareKeyboard.instance.isControlPressed) {
+      return;
+    }
+    // Browsers deliver two-finger swipes as wheel events. Claim them before
+    // FlutterMap zooms, leaving Ctrl+scroll to its built-in zoom handler.
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      _panCamera(event.scrollDelta);
+    });
+  }
+
   Widget _buildMapBody() {
     if (_usePrototypeMap) {
       return SizedBox.expand(child: _buildInteractivePrototypeMap());
@@ -1060,21 +1098,24 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             supportedDevices: const {PointerDeviceKind.mouse},
-            onPanUpdate: (details) {
-              _hasUserInteractedWithMap = true;
-              final camera = _mapController.camera;
-              final center = camera.nonRotatedSize.center(Offset.zero);
-              _mapController.move(
-                camera.screenOffsetToLatLng(center - details.delta),
-                camera.zoom,
-              );
-            },
+            onPanUpdate: (details) => _panCamera(-details.delta),
             child: TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'com.example.nexora',
             ),
           ),
           MarkerLayer(markers: _buildMapMarkers()),
+          Positioned.fill(
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerHover: (event) {
+                if (_hoverPan && event.kind == PointerDeviceKind.mouse) {
+                  _panCamera(-event.localDelta * 0.65);
+                }
+              },
+              onPointerSignal: _handleMapScroll,
+            ),
+          ),
           RichAttributionWidget(
             alignment: AttributionAlignment.bottomRight,
             attributions: [
@@ -1526,6 +1567,21 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (!_usePrototypeMap && (kIsWeb || Theme.of(context).platform == TargetPlatform.windows))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: IconButton.filled(
+              key: const Key('hover_pan'),
+              tooltip: _hoverPan ? 'Pause hover panning' : 'Enable hover panning',
+              style: IconButton.styleFrom(
+                backgroundColor: _hoverPan ? AppColors.primaryTeal : Colors.white,
+                foregroundColor: _hoverPan ? Colors.white : AppColors.darkBrown,
+                side: const BorderSide(color: AppColors.darkBrown, width: 1.8),
+              ),
+              onPressed: () => setState(() => _hoverPan = !_hoverPan),
+              icon: const Icon(Icons.pan_tool_outlined, size: 20),
+            ),
+          ),
         // Hunt Proximity Test Action
         GestureDetector(
           onTap: _triggerHuntProximitySimulation,
