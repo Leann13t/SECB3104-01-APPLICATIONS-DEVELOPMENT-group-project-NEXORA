@@ -93,6 +93,13 @@ class Discovery {
   final double? longitude;
   final String imageUrl; // Empty image link ready for user image insertion
   final bool isApproved;
+
+  /// The AI review turned this post down; [reviewNote] says why. Only the
+  /// owner sees rejected posts.
+  final bool isRejected;
+
+  /// The AI reviewer's one-sentence verdict, shown to the owner.
+  final String? reviewNote;
   final String contributor;
   final String? culturalSignificance;
   final bool isBookmarked;
@@ -111,12 +118,17 @@ class Discovery {
     this.longitude,
     this.imageUrl = '', // Empty image link
     this.isApproved = true,
+    this.isRejected = false,
+    this.reviewNote,
     this.contributor = 'Community Explorer',
     this.culturalSignificance,
     this.isBookmarked = false,
     this.userId,
     this.createdAt,
   });
+
+  /// Waiting for the AI review (or the review could not run yet).
+  bool get isPending => !isApproved && !isRejected;
 
   bool get hasCustomImage => imageUrl.trim().isNotEmpty;
 
@@ -132,6 +144,8 @@ class Discovery {
     double? longitude,
     String? imageUrl,
     bool? isApproved,
+    bool? isRejected,
+    String? reviewNote,
     String? contributor,
     String? culturalSignificance,
     bool? isBookmarked,
@@ -148,6 +162,8 @@ class Discovery {
       longitude: longitude ?? this.longitude,
       imageUrl: imageUrl ?? this.imageUrl,
       isApproved: isApproved ?? this.isApproved,
+      isRejected: isRejected ?? this.isRejected,
+      reviewNote: reviewNote ?? this.reviewNote,
       contributor: contributor ?? this.contributor,
       culturalSignificance: culturalSignificance ?? this.culturalSignificance,
       isBookmarked: isBookmarked ?? this.isBookmarked,
@@ -176,6 +192,8 @@ class Discovery {
       longitude: (map['longitude'] as num?)?.toDouble() ?? 103.7414,
       imageUrl: map['image_url']?.toString() ?? '',
       isApproved: map['is_approved'] == true,
+      isRejected: map['review_status'] == 'rejected',
+      reviewNote: map['review_note']?.toString(),
       contributor: map['contributor']?.toString() ?? 'Community Explorer',
       culturalSignificance: map['cultural_significance']?.toString(),
       userId: map['user_id']?.toString(),
@@ -184,7 +202,8 @@ class Discovery {
   }
 
   /// Columns a user may write when creating or editing a discovery.
-  /// `id`, `user_id`, `is_approved` and timestamps are set by the database.
+  /// `id`, `user_id`, the review fields and timestamps are set by the
+  /// database and the AI review.
   Map<String, dynamic> toWriteMap() {
     return {
       'title': title,

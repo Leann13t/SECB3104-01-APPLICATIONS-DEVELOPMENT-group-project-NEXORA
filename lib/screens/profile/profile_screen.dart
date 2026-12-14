@@ -207,6 +207,20 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
     );
   }
 
+  Future<void> _retryReview(Discovery discovery) async {
+    _showSnack('Asking the AI to review "${discovery.title}"...');
+    final discoveries = appData.discoveries;
+    final reviewed = await discoveries.review(discovery);
+    if (!mounted) return;
+    _showSnack(
+      discoveries.reviewError ??
+          (reviewed.isApproved
+              ? 'Approved: it is now on the map.'
+              : 'Rejected: ${reviewed.reviewNote ?? ''}'),
+      isError: !reviewed.isApproved,
+    );
+  }
+
   Future<void> _confirmDelete(Discovery discovery) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -266,11 +280,28 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
                 style: GoogleFonts.fredoka(fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
-                discovery.isApproved ? 'Approved' : 'In Review',
+                [
+                  discovery.isApproved
+                      ? 'Approved'
+                      : discovery.isRejected
+                      ? 'Rejected by AI review'
+                      : 'In Review',
+                  if (discovery.reviewNote?.isNotEmpty ?? false)
+                    discovery.reviewNote!,
+                ].join(' · '),
                 style: GoogleFonts.nunito(),
               ),
             ),
             const Divider(height: 1),
+            if (discovery.isPending)
+              ListTile(
+                leading: const Icon(Icons.auto_awesome_rounded),
+                title: const Text('Run AI review again'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _retryReview(discovery);
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.edit_rounded),
               title: const Text('Edit'),
@@ -1048,6 +1079,7 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
         // Submissions List (tap for Edit / Delete)
         ...mine.map((discovery) {
           final isApproved = discovery.isApproved;
+          final isRejected = discovery.isRejected;
           final category = discovery.category;
 
           return GestureDetector(
@@ -1135,22 +1167,32 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
                     decoration: BoxDecoration(
                       color: isApproved
                           ? const Color(0xFFD4F6E6)
+                          : isRejected
+                          ? const Color(0xFFFBE3DF)
                           : const Color(0xFFFFF0D1),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: isApproved
                             ? const Color(0xFF2E856E)
+                            : isRejected
+                            ? const Color(0xFFB4483A)
                             : const Color(0xFFE2C46E),
                         width: 1,
                       ),
                     ),
                     child: Text(
-                      isApproved ? 'Approved ✓' : 'In Review ⏳',
+                      isApproved
+                          ? 'Approved ✓'
+                          : isRejected
+                          ? 'Rejected ✕'
+                          : 'In Review ⏳',
                       style: GoogleFonts.fredoka(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                         color: isApproved
                             ? const Color(0xFF2E856E)
+                            : isRejected
+                            ? const Color(0xFFB4483A)
                             : const Color(0xFF7A6014),
                       ),
                     ),

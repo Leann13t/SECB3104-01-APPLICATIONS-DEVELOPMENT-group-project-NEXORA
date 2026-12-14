@@ -39,17 +39,53 @@ void main() {
       expect(vm.lastError, contains('log in'));
     });
 
-    test('create adds an in-review post to "mine", not to the feed', () async {
+    test('create runs the AI review; approved posts join the feed', () async {
       await vm.load(userId: 'u1');
       final before = vm.feed.length;
       final created = await vm.create(draft(), photo: Uint8List(3));
 
+      expect(service.reviewCalls, 1);
       expect(created, isNotNull);
-      expect(created!.isApproved, isFalse);
+      expect(created!.isApproved, isTrue);
       expect(created.userId, 'u1');
       expect(created.hasCustomImage, isTrue);
       expect(vm.mine.first.id, created.id);
+      expect(vm.mine.first.isApproved, isTrue);
+      expect(vm.feed.length, before + 1);
+      expect(vm.reviewError, isNull);
+    });
+
+    test('a post rejected by the AI stays out of the feed with a reason', () async {
+      service.reviewer = (d) =>
+          d.copyWith(isRejected: true, reviewNote: 'This is a selfie.');
+      await vm.load(userId: 'u1');
+      final before = vm.feed.length;
+      final created = (await vm.create(draft()))!;
+
+      expect(created.isRejected, isTrue);
+      expect(created.isPending, isFalse);
+      expect(created.reviewNote, 'This is a selfie.');
+      expect(vm.mine.first.isRejected, isTrue);
       expect(vm.feed.length, before);
+    });
+
+    test('if the AI review fails the post is saved and stays in review', () async {
+      service.reviewer = (_) => throw Exception('function down');
+      await vm.load(userId: 'u1');
+      final created = await vm.create(draft());
+
+      expect(created, isNotNull);
+      expect(created!.isPending, isTrue);
+      expect(vm.lastError, isNull);
+      expect(vm.reviewError, contains('AI review could not run'));
+      expect(vm.mine.first.id, created.id);
+
+      // Retrying once the review works approves it.
+      service.reviewer = (d) => d.copyWith(isApproved: true);
+      final retried = await vm.review(created);
+      expect(retried.isApproved, isTrue);
+      expect(vm.reviewError, isNull);
+      expect(vm.feed.any((d) => d.id == created.id), isTrue);
     });
 
     test('a user only loads their own posts', () async {
@@ -58,14 +94,20 @@ void main() {
       expect(vm.mine.where((d) => d.userId == 'u2'), isEmpty);
     });
 
-    test('update replaces the post and removes it from the feed', () async {
+    test('an edit is reviewed again and leaves the feed if rejected', () async {
       await vm.load(userId: 'u1');
       final created = (await vm.create(draft()))!;
+      expect(vm.feed.any((d) => d.id == created.id), isTrue);
+
+      service.reviewer = (d) =>
+          d.copyWith(isRejected: true, reviewNote: 'Not a cultural place.');
       final updated = await vm.update(
         created,
         created.copyWith(title: 'Renamed'),
       );
+      expect(service.reviewCalls, 2);
       expect(updated!.title, 'Renamed');
+      expect(updated.isRejected, isTrue);
       expect(vm.mine.single.title, 'Renamed');
       expect(vm.feed.any((d) => d.id == created.id), isFalse);
     });
