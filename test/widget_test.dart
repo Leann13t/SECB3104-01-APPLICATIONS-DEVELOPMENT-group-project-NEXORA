@@ -1,4 +1,5 @@
-import 'dart:ui' show PointerDeviceKind;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,74 @@ void main() {
     // Verify that the LoraGuide brand title and Get Started button render
     expect(find.text('LoraGuide'), findsOneWidget);
     expect(find.text('Get Started'), findsOneWidget);
+  });
+
+  testWidgets('Hover pans without pressing and scroll zooms both ways', (tester) async {
+    final data = await tester.runAsync(loadedGuestAppData);
+    await tester.pumpWidget(AppScope(
+      data: data!,
+      child: MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.windows),
+        home: const MapScreen(),
+      ),
+    ));
+    await tester.pump();
+    if (find.byTooltip('Enable hover panning').evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const Key('hover_pan')));
+      await tester.pump();
+    }
+    final controller = tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(180, 320));
+    final before = controller.camera;
+    const position = Offset(240, 360);
+    await mouse.moveTo(position);
+    await tester.pump();
+    expect(controller.camera.center.longitude, lessThan(before.center.longitude));
+    expect(controller.camera.center.latitude, greaterThan(before.center.latitude));
+    expect(controller.camera.zoom, before.zoom);
+    for (final dy in [-30.0, 30.0]) {
+      final zoom = controller.camera.zoom;
+      await tester.sendEventToBinding(PointerScrollEvent(
+        position: position, scrollDelta: Offset(0, dy),
+      ));
+      await tester.pump();
+      expect((controller.camera.zoom - zoom) * dy, lessThan(0));
+    }
+    await mouse.removePointer();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('Touchpad scroll pans and Ctrl+scroll zooms', (tester) async {
+    final data = await tester.runAsync(loadedGuestAppData);
+    await tester.pumpWidget(
+      AppScope(data: data!, child: const MaterialApp(home: MapScreen())),
+    );
+    await tester.pump();
+    if (find.byTooltip('Pause hover panning').evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const Key('hover_pan')));
+      await tester.pump();
+    }
+    final controller = tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+    final before = controller.camera;
+    Future<void> scroll(Offset delta) async {
+      await tester.sendEventToBinding(PointerScrollEvent(
+        position: const Offset(200, 340),
+        scrollDelta: delta,
+      ));
+      await tester.pump();
+    }
+
+    await scroll(const Offset(0, 40));
+    expect(controller.camera.center.latitude, lessThan(before.center.latitude));
+    await scroll(const Offset(40, 0));
+    expect(controller.camera.center.longitude, greaterThan(before.center.longitude));
+    expect(controller.camera.zoom, before.zoom);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await scroll(const Offset(0, -40));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(controller.camera.zoom, greaterThan(before.zoom));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('Mouse drags pan the map without changing zoom', (tester) async {
