@@ -29,6 +29,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
 
   @override
   void dispose() {
+    _spotlightController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -82,11 +83,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                 const SizedBox(height: 18),
                 _buildCategoryShortcuts(),
                 const SizedBox(height: 18),
-                _buildSpotlightBanner(),
-                const SizedBox(height: 18),
-                _buildCulturalHuntTeaser(context, collectedCount, totalCreatures),
-                const SizedBox(height: 18),
-                _buildQuickActionCards(),
+                _buildSpotlightSection(collectedCount, totalCreatures),
                 const SizedBox(height: 24),
                 _buildFeaturedSection(context),
                 const SizedBox(height: 24),
@@ -232,27 +229,9 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                   ),
                 ),
               ),
-        ],
+            ],
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildBlankImageSlot({
-    required double width,
-    required double height,
-    required Color color,
-    required Color borderColor,
-    required double radius,
-  }) {
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor, width: 1.5),
       ),
     );
   }
@@ -272,24 +251,31 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
           border: Border.all(color: AppColors.border, width: 1.5),
           boxShadow: const [
             BoxShadow(
-              color: AppColors.cardShadow,
-              offset: Offset(0, 4),
-              blurRadius: 0,
+              color: Color(0x40532D17),
+              offset: Offset(0, 6),
+              blurRadius: 12,
+            ),
+            BoxShadow(
+              color: Color(0x38784C2B),
+              offset: Offset(0, 3),
+              blurRadius: 2,
             ),
           ],
         ),
         clipBehavior: Clip.antiAlias,
         child: Stack(
           children: [
-            Positioned.fill(
+            const Positioned.fill(
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      Colors.transparent,
-                      AppColors.background.withValues(alpha: 0.82),
+                      Color(0x00FFF7E8),
+                      Color(0x33FFF7E8),
+                      Color(0xD9FFF7E8),
+                      Color(0xF2FFF7E8),
                     ],
-                    stops: const [0.34, 1],
+                    stops: [0.23, 0.31, 0.41, 1],
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   ),
@@ -332,7 +318,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                         style: GoogleFonts.nunito(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.secondaryText,
+                          color: Color(0xFF563F34),
                         ),
                       ),
                     ],
@@ -567,333 +553,399 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
   // ---------------------------------------------------------------------------
   // 4. Cultural Spotlight Banner
   // ---------------------------------------------------------------------------
-  Widget _buildSpotlightBanner() {
+  static const _spotlights = [
+    (label: 'Italy', asset: 'italy'),
+    (label: 'Japan', asset: 'japan'),
+    (label: 'Morocco', asset: 'morocco'),
+    (label: 'Great Wall of China', asset: 'great_wall_china'),
+  ];
+  final _spotlightController = PageController();
+  int _spotlightIndex = 0;
+
+  Widget _buildSpotlightSection(int count, int total) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        height: 174,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFFFFF1D8), Color(0xFFE7F5F0)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: AspectRatio(
+            aspectRatio: 470 / 304,
+            child: FittedBox(
+              child: SizedBox(
+                width: 470,
+                height: 304,
+                child: Column(
+                  children: [
+                    _buildSpotlightBanner(),
+                    const SizedBox(height: 12),
+                    _buildCulturalHuntTeaser(count, total),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(child: _buildQuickActionCard(hunt: false)),
+                        const SizedBox(width: 10),
+                        Expanded(child: _buildQuickActionCard(hunt: true)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: AppColors.border, width: 1.5),
-          boxShadow: const [
-            BoxShadow(
-              color: AppColors.cardShadow,
-              offset: Offset(0, 4),
-              blurRadius: 0,
+        ),
+      ),
+    );
+  }
+
+  BoxDecoration _panel(Color tint, Color border, double radius) =>
+      BoxDecoration(
+        gradient: LinearGradient(colors: [tint, const Color(0xFFFFFBF5), tint]),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: border),
+        boxShadow: const [
+          BoxShadow(
+            color: AppColors.cardShadow,
+            blurRadius: 4,
+            offset: Offset(0, 3),
+          ),
+        ],
+      );
+
+  void _selectSpotlight(int index) {
+    _spotlightController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+  }
+
+  Widget _buildSpotlightBanner() {
+    return Container(
+      height: 138,
+      clipBehavior: Clip.antiAlias,
+      decoration: _panel(const Color(0xFFFFF6E5), Colors.white, 26),
+      padding: const EdgeInsets.all(2),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(23),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            PageView.builder(
+              controller: _spotlightController,
+              itemCount: _spotlights.length,
+              onPageChanged: (index) => setState(() => _spotlightIndex = index),
+              itemBuilder: (context, index) => GestureDetector(
+                onTap: () => _selectSpotlight((index + 1) % _spotlights.length),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Transform.scale(
+                      scale: index == 2 ? 1.16 : 1.04,
+                      child: Image.asset(
+                        'assets/spotlight/${_spotlights[index].asset}_spotlight.png',
+                        fit: BoxFit.cover,
+                        alignment: index == 1
+                            ? const Alignment(0, -0.48)
+                            : Alignment.center,
+                      ),
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Color(0xAAFFF7E7),
+                            Color(0xFFFFF7E7),
+                            Color(0xF8FFF7E7),
+                            Color(0x00FFF7E7),
+                          ],
+                          stops: [0, 0.12, 0.36, 0.58],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 36,
+                      top: 14,
+                      width: 174,
+                      child: Transform.rotate(
+                        angle: -0.065,
+                        child: Column(
+                          children: [
+                            Text(
+                              'Cultural\nSpotlight',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.fredoka(
+                                fontSize: 29,
+                                height: 0.94,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF683310),
+                              ),
+                            ),
+                            const SizedBox(height: 7),
+                            ClipPath(
+                              clipper: const _RibbonClipper(),
+                              child: Container(
+                                width: 170,
+                                height: 26,
+                                alignment: Alignment.center,
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Color(0xFF168961),
+                                      Color(0xFF42B890),
+                                      Color(0xFF168961),
+                                    ],
+                                  ),
+                                ),
+                                child: Text(
+                                  _spotlights[index].label,
+                                  style: GoogleFonts.nunito(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const Positioned(
+                      left: 184,
+                      top: 12,
+                      child: Icon(
+                        Icons.auto_awesome,
+                        size: 22,
+                        color: Color(0xFFFFB300),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 74,
+              bottom: 0,
+              child: Row(
+                children: List.generate(
+                  _spotlights.length,
+                  (index) => Semantics(
+                    label: _spotlights[index].label,
+                    button: true,
+                    selected: index == _spotlightIndex,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _selectSpotlight(index),
+                      child: SizedBox(
+                        width: 24,
+                        height: 26,
+                        child: Center(
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: index == _spotlightIndex
+                                  ? AppColors.primaryTeal
+                                  : const Color(0xFFD8CFC2),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
-        padding: const EdgeInsets.all(18),
+      ),
+    );
+  }
+
+  Widget _buildCulturalHuntTeaser(int count, int total) {
+    return GestureDetector(
+      onTap: () => widget.onNavigateTab?.call(3),
+      child: Container(
+        height: 56,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: _panel(
+          const Color(0xFFEEE1F7),
+          const Color(0xFFB598D4),
+          30,
+        ),
         child: Row(
           children: [
+            Transform.scale(
+              scale: 1.25,
+              child: Image.asset(
+                'assets/icons/hunt_icon.png',
+                width: 66,
+                height: 46,
+              ),
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    'Cultural Spotlight',
-                    style: GoogleFonts.fredoka(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.darkBrown,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryTeal,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      'Kuching Waterfront',
-                      style: GoogleFonts.nunito(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.white,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   Row(
-                    children: List.generate(
-                      3,
-                      (index) => Container(
-                        width: index == 0 ? 18 : 8,
-                        height: 8,
-                        margin: const EdgeInsets.only(right: 5),
-                        decoration: BoxDecoration(
-                          color: index == 0
-                              ? AppColors.primaryTeal
-                              : AppColors.cardOutline.withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(4),
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Cultural Hunt Progress',
+                        style: GoogleFonts.fredoka(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.darkBrown,
                         ),
                       ),
+                      Text(
+                        '$count / $total Found',
+                        style: GoogleFonts.nunito(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryTeal,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: LinearProgressIndicator(
+                      value: total == 0 ? 0 : count / total,
+                      minHeight: 9,
+                      borderRadius: BorderRadius.circular(8),
+                      backgroundColor: const Color(0xFFE9E4EB),
+                      color: const Color(0xFF32BE9B),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 96, height: 130),
+            const SizedBox(width: 12),
+            const Icon(Icons.chevron_right_rounded, color: AppColors.darkBrown),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildQuickActionCards() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          Expanded(
-            child: _buildQuickActionCard(
-              title: 'Explore Map',
-              description: 'Find cultural spots around you.',
-              action: 'Explore',
-              color: const Color(0xFFE8F6ED),
-              borderColor: const Color(0xFF83C89A),
-              onTap: () => widget.onNavigateTab?.call(1),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: _buildQuickActionCard(
-              title: 'Begin Your Hunt',
-              description: 'Collect unique cultural treasures.',
-              action: 'Start',
-              color: const Color(0xFFFFF3DD),
-              borderColor: const Color(0xFFE4BF72),
-              onTap: () => widget.onNavigateTab?.call(3),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildQuickActionCard({
-    required String title,
-    required String description,
-    required String action,
-    required Color color,
-    required Color borderColor,
-    required VoidCallback onTap,
-  }) {
+  Widget _buildQuickActionCard({required bool hunt}) {
     return GestureDetector(
-      onTap: onTap,
+      onTap: () => widget.onNavigateTab?.call(hunt ? 3 : 1),
       child: Container(
-        height: 156,
-        padding: const EdgeInsets.all(11),
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: borderColor, width: 1.4),
-          boxShadow: const [
-            BoxShadow(
-              color: AppColors.cardShadow,
-              offset: Offset(0, 4),
-              blurRadius: 0,
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        height: 86,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        decoration: hunt
+            ? _panel(const Color(0xFFFFF0CF), const Color(0xFFE4BF72), 21)
+            : _panel(const Color(0xFFEBF6E6), const Color(0xFF98C995), 21),
+        child: Row(
           children: [
-            Row(
-              children: [
-                _buildBlankImageSlot(
-                  width: 46,
-                  height: 46,
-                  color: color.withValues(alpha: 0.7),
-                  borderColor: borderColor,
-                  radius: 14,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.fredoka(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.darkBrown,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 7),
-            Expanded(
-              child: Text(
-                description,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.nunito(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.secondaryText,
-                  height: 1.15,
-                ),
+            Transform.scale(
+              scale: hunt ? 1.02 : 1.1,
+              child: Image.asset(
+                hunt
+                    ? 'assets/icons/begin_hunt.png'
+                    : 'assets/icons/explore_map.png',
+                width: 78,
+                height: 76,
+                fit: BoxFit.contain,
               ),
             ),
-            Align(
-              alignment: Alignment.bottomRight,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryTeal,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      action,
-                      style: GoogleFonts.nunito(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.white,
+            const SizedBox(width: 4),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      hunt ? 'Begin Your Hunt' : 'Explore Map',
+                      style: GoogleFonts.fredoka(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: hunt
+                            ? const Color(0xFF952E0E)
+                            : AppColors.darkBrown,
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 13,
-                      color: AppColors.white,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // 5. Cultural Hunt Progress Teaser
-  // ---------------------------------------------------------------------------
-  Widget _buildCulturalHuntTeaser(
-    BuildContext context,
-    int collected,
-    int total,
-  ) {
-    final double progress = total > 0 ? (collected / total) : 0.0;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: GestureDetector(
-        onTap: () {
-          if (widget.onNavigateTab != null) {
-            widget.onNavigateTab!(3); // Switch to Hunt tab
-          }
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            color: AppColors.lavender,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.cardOutline, width: 1.6),
-            boxShadow: const [
-              BoxShadow(
-                color: AppColors.cardShadow,
-                offset: Offset(0, 3),
-                blurRadius: 0,
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              // Creature Icon Badge
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.cardOutline, width: 1.4),
-                ),
-                child: const SizedBox.expand(),
-              ),
-              const SizedBox(width: 12),
-
-              // Title and Progress Bar
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
+                  ),
+                  SizedBox(height: hunt ? 2 : 5),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
                           child: Text(
-                            'Cultural Hunt Progress',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.fredoka(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.darkBrown,
+                            hunt
+                                ? 'Collect unique\ncultural treasures.'
+                                : 'Find cultural spots\naround you.',
+                            style: GoogleFonts.nunito(
+                              fontSize: 12,
+                              height: 1.08,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.secondaryText,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '$collected / $total Found',
-                          style: GoogleFonts.nunito(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primaryTeal,
+                      ),
+                      Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.darkBrown),
+                        ),
+                        child: const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 17,
+                          color: AppColors.darkBrown,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (hunt)
+                    Center(
+                      child: Container(
+                        margin: const EdgeInsets.only(top: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          gradient: const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFF4BCBAB), AppColors.primaryTeal],
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 7,
-                        backgroundColor: AppColors.white,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppColors.primaryTeal,
+                        child: Text(
+                          'Start →',
+                          style: GoogleFonts.nunito(
+                            fontSize: 12,
+                            height: 1.2,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
-                  ],
-                ),
+                ],
               ),
-              const SizedBox(width: 8),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.darkBrown,
-                size: 22,
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 6. Featured Hidden Gems
-  // ---------------------------------------------------------------------------
   Widget _buildFeaturedSection(BuildContext context) {
     // Gems with photos first, then the rest.
     final gems =
@@ -1350,4 +1402,18 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
       },
     );
   }
+}
+
+class _RibbonClipper extends CustomClipper<Path> {
+  const _RibbonClipper();
+  @override
+  Path getClip(Size size) => Path()
+    ..lineTo(size.width, 0)
+    ..lineTo(size.width - 6, size.height / 2)
+    ..lineTo(size.width, size.height)
+    ..lineTo(0, size.height)
+    ..lineTo(6, size.height / 2)
+    ..close();
+  @override
+  bool shouldReclip(_RibbonClipper oldClipper) => false;
 }
