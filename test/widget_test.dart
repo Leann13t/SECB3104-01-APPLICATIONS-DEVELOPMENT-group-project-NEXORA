@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -20,6 +22,43 @@ void main() {
     // Verify that the LoraGuide brand title and Get Started button render
     expect(find.text('LoraGuide'), findsOneWidget);
     expect(find.text('Get Started'), findsOneWidget);
+  });
+
+  testWidgets('Mouse drags pan the map without changing zoom', (tester) async {
+    final data = await tester.runAsync(loadedGuestAppData);
+    await tester.pumpWidget(
+      AppScope(data: data!, child: const MaterialApp(home: MapScreen())),
+    );
+    await tester.pump();
+    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    final controller = map.mapController!;
+    final zoom = controller.camera.zoom;
+    const start = Offset(200, 340);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: start);
+    await mouse.down(start);
+    await mouse.up();
+    await tester.pump(const Duration(milliseconds: 60));
+    for (final delta in const [
+      Offset(60, 0), Offset(-60, 0), Offset(0, 60), Offset(0, -60),
+    ]) {
+      final before = controller.camera.center;
+      await mouse.down(start);
+      await mouse.moveBy(delta);
+      await tester.pump(const Duration(milliseconds: 16));
+      await mouse.moveBy(delta);
+      await tester.pump(const Duration(milliseconds: 16));
+      await mouse.up();
+      final after = controller.camera.center;
+      expect(controller.camera.zoom, zoom);
+      if (delta.dx != 0) {
+        expect((before.longitude - after.longitude) * delta.dx, greaterThan(0));
+      } else {
+        expect((after.latitude - before.latitude) * delta.dy, greaterThan(0));
+      }
+    }
+    await mouse.removePointer();
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('Map screen hides preview card by default and opens on marker tap', (

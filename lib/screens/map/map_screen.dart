@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -1054,9 +1056,23 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
           },
         ),
         children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.example.nexora',
+          // Give mouse drags priority over double-tap-and-drag zoom.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            supportedDevices: const {PointerDeviceKind.mouse},
+            onPanUpdate: (details) {
+              _hasUserInteractedWithMap = true;
+              final camera = _mapController.camera;
+              final center = camera.nonRotatedSize.center(Offset.zero);
+              _mapController.move(
+                camera.screenOffsetToLatLng(center - details.delta),
+                camera.zoom,
+              );
+            },
+            child: TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'com.example.nexora',
+            ),
           ),
           MarkerLayer(markers: _buildMapMarkers()),
           RichAttributionWidget(

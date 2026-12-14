@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show User;
 import '../../core/models/discovery_model.dart';
 import '../../core/models/creature_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../services/auth_service.dart';
 import '../../viewmodels/app_data.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -70,45 +71,27 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 12),
-
-                // 1. Top Header with Greeting & Avatar / Notification
                 _buildHeader(context),
-
+                const SizedBox(height: 14),
+                if (user != null)
+                  _buildGreetingCard(userName)
+                else
+                  _buildGuestGreeting(userName),
                 const SizedBox(height: 16),
-
-                // 2. Search Bar
                 _buildSearchBar(),
-
-                const SizedBox(height: 20),
-
-                // 3. Category Shortcuts (Food, Heritage, Murals, Crafts, Other)
+                const SizedBox(height: 18),
                 _buildCategoryShortcuts(),
-
-                const SizedBox(height: 22),
-
-                // 4. Explore Cultural Map Banner
-                _buildExploreMapBanner(context),
-
-                const SizedBox(height: 22),
-
-                // 5. Cultural Hunt Progress Teaser
-                _buildCulturalHuntTeaser(
-                  context,
-                  collectedCount,
-                  totalCreatures,
-                ),
-
+                const SizedBox(height: 18),
+                _buildSpotlightBanner(),
+                const SizedBox(height: 18),
+                _buildCulturalHuntTeaser(context, collectedCount, totalCreatures),
+                const SizedBox(height: 18),
+                _buildQuickActionCards(),
                 const SizedBox(height: 24),
-
-                // 6. Featured Hidden Gems (Horizontal Scroll Cards)
                 _buildFeaturedSection(context),
-
-                const SizedBox(height: 26),
-
-                // 7. Recently Added Discoveries (Horizontal / Grid Feed)
+                const SizedBox(height: 24),
                 _buildRecentlyAddedSection(context),
-
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
               ],
             ),
           ),
@@ -174,26 +157,82 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                     ),
                   );
                 },
-                child: _buildBlankImageSlot(
-                  width: 38,
-                  height: 38,
-                  color: AppColors.lightMint,
-                  borderColor: AppColors.primaryTeal,
-                  radius: 19,
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.lightMint,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: AppColors.primaryTeal,
+                      width: 1.5,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x15000000),
+                        offset: Offset(0, 2),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.all(8),
+                  child: Image.asset(
+                    'assets/icons/notification_bell.png',
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const Icon(
+                      Icons.notifications_outlined,
+                      size: 20,
+                      color: AppColors.primaryTeal,
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
+
+              // Profile Avatar
               GestureDetector(
-                onTap: () => widget.onNavigateTab?.call(4),
-                child: _buildBlankImageSlot(
+                onTap: () {
+                  if (widget.onNavigateTab != null) {
+                    widget.onNavigateTab!(4); // Switch to Profile tab
+                  }
+                },
+                child: Container(
                   width: 42,
                   height: 42,
-                  color: AppColors.lavender,
-                  borderColor: AppColors.darkBrown,
-                  radius: 21,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.darkBrown, width: 1.8),
+                    color: AppColors.lavender,
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x18000000),
+                        offset: Offset(0, 2),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: (appData.profile.profile?.hasAvatar ?? false)
+                        ? Image.network(
+                            appData.profile.profile!.avatarUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.person_rounded,
+                              color: AppColors.darkBrown,
+                            ),
+                          )
+                        : Image.asset(
+                            'assets/icons/girl_avatar.png',
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.person_rounded,
+                              color: AppColors.darkBrown,
+                            ),
+                          ),
+                  ),
                 ),
               ),
-            ],
+        ],
           ),
         ],
       ),
@@ -317,84 +356,6 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
           fontWeight: FontWeight.w700,
           color: AppColors.darkBrown,
         ),
-                child: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppColors.lightMint,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: AppColors.primaryTeal,
-                      width: 1.5,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x15000000),
-                        offset: Offset(0, 2),
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                  padding: const EdgeInsets.all(8),
-                  child: Image.asset(
-                    'assets/icons/notification_bell.png',
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => const Icon(
-                      Icons.notifications_outlined,
-                      size: 20,
-                      color: AppColors.primaryTeal,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-
-              // Profile Avatar
-              GestureDetector(
-                onTap: () {
-                  if (widget.onNavigateTab != null) {
-                    widget.onNavigateTab!(4); // Switch to Profile tab
-                  }
-                },
-                child: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.darkBrown, width: 1.8),
-                    color: AppColors.lavender,
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x18000000),
-                        offset: Offset(0, 2),
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                  child: ClipOval(
-                    child: (appData.profile.profile?.hasAvatar ?? false)
-                        ? Image.network(
-                            appData.profile.profile!.avatarUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => const Icon(
-                              Icons.person_rounded,
-                              color: AppColors.darkBrown,
-                            ),
-                          )
-                        : Image.asset(
-                            'assets/icons/girl_avatar.png',
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => const Icon(
-                              Icons.person_rounded,
-                              color: AppColors.darkBrown,
-                            ),
-                          ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }
