@@ -4,7 +4,11 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.onEditProfile});
+
+  /// Opens the username/bio editor on the Profile screen. Called after
+  /// Settings closes, so the editor shows on top of Profile.
+  final VoidCallback? onEditProfile;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -87,6 +91,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Close'),
           ),
+          if (user != null && widget.onEditProfile != null)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                Navigator.pop(context);
+                widget.onEditProfile!();
+              },
+              child: const Text('Edit profile'),
+            ),
         ],
       ),
     );
