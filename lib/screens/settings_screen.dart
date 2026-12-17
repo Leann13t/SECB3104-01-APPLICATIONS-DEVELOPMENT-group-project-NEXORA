@@ -1,10 +1,13 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.onEditProfile});
+
+  /// Opens the username/bio editor on the Profile screen. Called after
+  /// Settings closes, so the editor shows on top of Profile.
+  final VoidCallback? onEditProfile;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -21,9 +24,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   static const Color grey = Color(0xFF7A7A7A);
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _showLanguageDialog() {
@@ -42,14 +44,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: const Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              RadioListTile<String>(
-                value: 'English',
-                title: Text('English'),
-              ),
-              RadioListTile<String>(
-                value: '中文',
-                title: Text('中文'),
-              ),
+              RadioListTile<String>(value: 'English', title: Text('English')),
+              RadioListTile<String>(value: '中文', title: Text('中文')),
               RadioListTile<String>(
                 value: 'Bahasa Melayu',
                 title: Text('Bahasa Melayu'),
@@ -87,6 +83,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Close'),
           ),
+          if (user != null && widget.onEditProfile != null)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                Navigator.pop(context);
+                widget.onEditProfile!();
+              },
+              child: const Text('Edit profile'),
+            ),
         ],
       ),
     );
@@ -106,9 +111,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'How do I discover cultural places?',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
-              Text(
-                'Open the Map or Hunt tab to explore cultural discoveries.',
-              ),
+              Text('Open the Map or Hunt tab to explore cultural discoveries.'),
               SizedBox(height: 14),
               Text(
                 'How do I contribute a place?',
@@ -143,8 +146,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       applicationName: 'LoraGuide',
       applicationVersion: '1.0',
-      applicationLegalese:
-          'Group NEXORA\nSECB3104 Applications Development',
+      applicationLegalese: 'Group NEXORA\nSECB3104 Applications Development',
     );
   }
 
@@ -153,38 +155,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String subtitle,
     required VoidCallback onTap,
   }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
+    // A Material (not a coloured Container) so the ListTile's tap ripple
+    // shows and Flutter does not assert about hidden ink splashes.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: border),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 5,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(15),
+          side: BorderSide(color: border),
         ),
-        title: Text(
-          title,
-          style: GoogleFonts.nunito(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: navy,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 5,
           ),
-        ),
-        subtitle: Text(
-          subtitle,
-          style: GoogleFonts.nunito(
-            fontSize: 10,
-            color: grey,
+          title: Text(
+            title,
+            style: GoogleFonts.nunito(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: navy,
+            ),
           ),
+          subtitle: Text(
+            subtitle,
+            style: GoogleFonts.nunito(fontSize: 10, color: grey),
+          ),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFF33383F)),
+          onTap: onTap,
         ),
-        trailing: const Icon(
-          Icons.chevron_right,
-          color: Color(0xFF33383F),
-        ),
-        onTap: onTap,
       ),
     );
   }
