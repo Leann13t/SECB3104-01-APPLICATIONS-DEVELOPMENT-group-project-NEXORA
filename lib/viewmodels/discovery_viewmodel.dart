@@ -21,6 +21,7 @@ class DiscoveryViewModel extends ChangeNotifier {
   String? _loadError;
   String? _lastError;
   String? _reviewError;
+  bool _photoRemoved = false;
 
   /// Approved discoveries everyone can see.
   List<Discovery> get feed => _feed;
@@ -50,6 +51,11 @@ class DiscoveryViewModel extends ChangeNotifier {
   /// Set when the last save worked but the AI review could not run, so the
   /// post is still "In Review". Cleared by the next save or review.
   String? get reviewError => _reviewError;
+
+  /// True when the last AI review accepted the place but removed its photo
+  /// because the photo did not show that place. The post's `reviewNote`
+  /// says what was wrong. Cleared by the next review.
+  bool get photoRemoved => _photoRemoved;
 
   bool isOwnedByMe(Discovery d) => d.isOwnedBy(_userId);
 
@@ -142,9 +148,11 @@ class DiscoveryViewModel extends ChangeNotifier {
   /// pending if the review failed (see [reviewError]).
   Future<Discovery> review(Discovery discovery) async {
     _reviewError = null;
+    _photoRemoved = false;
     if (!discovery.isPending) return discovery;
     try {
       final reviewed = await _service.requestAiReview(discovery.id);
+      _photoRemoved = discovery.hasCustomImage && !reviewed.hasCustomImage;
       _applyReviewState(reviewed);
       notifyListeners();
       return reviewed;
