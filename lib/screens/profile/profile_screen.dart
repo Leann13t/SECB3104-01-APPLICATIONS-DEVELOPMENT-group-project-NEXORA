@@ -908,6 +908,45 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
   // ---------------------------------------------------------------------------
   // 4. Contributor Badges Section
   // ---------------------------------------------------------------------------
+  
+String? _badgeImagePath(String name) {
+  switch (name) {
+    case 'Heritage Scout':
+      return 'assets/images/heritage_icon.png';
+    case 'Street Foodie':
+      return 'assets/images/food_icon.png';
+    case 'Mural Hunter':
+      return 'assets/images/artwork_icon.png';
+    case 'Craft Apprentice':
+      return 'assets/images/craft_icon.png';
+    default:
+      return null;
+  }
+}
+
+
+Widget _buildBadgeIcon(Map<String, dynamic> badge) {
+  final name = badge['name'] as String;
+  final imagePath = _badgeImagePath(name);
+
+  if (imagePath != null) {
+    return Image.asset(
+      imagePath,
+      width: 42,
+      height: 42,
+      fit: BoxFit.contain,
+    );
+  }
+
+  return Icon(
+    badge['icon'] as IconData,
+    size: 36,
+    color: badge['status'] == 'Unlocked'
+        ? AppColors.primary
+        : const Color(0xFF9E9E9E),
+  );
+}
+
   Widget _buildContributorBadgesSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -978,13 +1017,7 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        badge['icon'] as IconData,
-                        size: 28,
-                        color: isUnlocked
-                            ? AppColors.primary
-                            : Colors.black.withValues(alpha: 0.35),
-                      ),
+                      _buildBadgeIcon(badge),
                       const SizedBox(height: 6),
                       Text(
                         badge['name'] as String,

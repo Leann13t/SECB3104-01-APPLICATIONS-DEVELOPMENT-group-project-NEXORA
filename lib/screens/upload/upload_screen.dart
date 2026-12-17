@@ -939,7 +939,25 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
   // ---------------------------------------------------------------------------
   // 3. Category Selector
   // ---------------------------------------------------------------------------
-  Widget _buildCategorySelector() {
+  String? _categoryImagePath(CulturalCategory category) {
+  switch (category) {
+    case CulturalCategory.food:
+      return 'assets/images/food_icon.png';
+
+    case CulturalCategory.heritage:
+      return 'assets/images/heritage_icon.png';
+
+    case CulturalCategory.murals:
+      return 'assets/images/artwork_icon.png';
+
+    case CulturalCategory.crafts:
+      return 'assets/images/craft_icon.png';
+
+    case CulturalCategory.other:
+      return null;
+  }
+}
+Widget _buildCategorySelector() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -983,7 +1001,26 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
                   ),
                   child: Column(
                     children: [
-                      Icon(cat.icon, size: 20, color: cat.textColor),
+                      Builder(
+                        builder: (context) {
+                          final imagePath = _categoryImagePath(cat);
+
+                          return SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: imagePath != null
+                                ? Image.asset(
+                                    imagePath,
+                                    fit: BoxFit.contain,
+                                  )
+                                : Icon(
+                                    cat.icon,
+                                    size: 30,
+                                    color: cat.textColor,
+                                  ),
+                          );
+                        },
+                      ),
                       const SizedBox(height: 4),
                       FittedBox(
                         fit: BoxFit.scaleDown,
