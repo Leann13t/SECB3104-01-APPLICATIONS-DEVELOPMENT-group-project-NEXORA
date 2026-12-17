@@ -552,7 +552,8 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (context) => const SettingsScreen(),
+                builder: (context) =>
+                    SettingsScreen(onEditProfile: _openEditProfile),
               ),
             );
           },
