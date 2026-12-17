@@ -875,8 +875,27 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
     );
   }
 
+  /// Round outlined "›" button used on the journey cards.
+  Widget _roundChevron() {
+    return Container(
+      width: 24,
+      height: 24,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0x99FFFFFF),
+        border: Border.all(color: AppColors.darkBrown, width: 1.2),
+      ),
+      child: const Icon(
+        Icons.chevron_right_rounded,
+        size: 18,
+        color: AppColors.darkBrown,
+      ),
+    );
+  }
+
   /// Invites the user to share a place; opens the Add tab.
   Widget _buildAddDiscoveryCard() {
+    const purple = Color(0xFF7E57A8);
     return Semantics(
       button: true,
       label: 'Add a cultural discovery',
@@ -884,11 +903,21 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
         onTap: () => widget.onNavigateTab?.call(2),
         child: Container(
           height: 58,
-          padding: const EdgeInsets.fromLTRB(8, 5, 10, 5),
-          decoration: _postcard(
+          padding: const EdgeInsets.fromLTRB(8, 5, 12, 5),
+          // Soft lavender panel with a purple outline.
+          decoration: BoxDecoration(
             gradient: const LinearGradient(
-              colors: [Color(0xFF243247), Color(0xFF1F5B57)],
+              colors: [Color(0xFFEEE1F7), Color(0xFFFFFBF5), Color(0xFFEEE1F7)],
             ),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: const Color(0xFFB598D4), width: 1.5),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x2E5A4033),
+                blurRadius: 14,
+                offset: Offset(0, 6),
+              ),
+            ],
           ),
           child: Row(
             children: [
@@ -898,12 +927,12 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFF3E6D3), width: 2),
+                  border: Border.all(color: const Color(0xFFD9C7EC), width: 2),
                 ),
                 child: const Icon(
                   Icons.add_location_alt_rounded,
                   size: 22,
-                  color: Color(0xFF1F5B57),
+                  color: purple,
                 ),
               ),
               const SizedBox(width: 12),
@@ -912,16 +941,13 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'SHARE A GEM',
-                      style: _label(9, const Color(0xFFF5C77E)),
-                    ),
+                    Text('SHARE A GEM', style: _label(9, purple)),
                     const SizedBox(height: 1),
                     Text(
                       'Add a Cultural Discovery',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: _display(16, Colors.white),
+                      style: _display(16, AppColors.darkBrown),
                     ),
                     const SizedBox(height: 1),
                     Text(
@@ -932,31 +958,14 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                         fontSize: 10.5,
                         height: 1.2,
                         fontWeight: FontWeight.w600,
-                        color: const Color(0xD9FFFFFF),
+                        color: AppColors.secondaryText,
                       ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF5C77E),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.add_rounded, size: 15, color: _ink),
-                    const SizedBox(width: 3),
-                    Text('Add', style: _display(13, _ink)),
-                  ],
-                ),
-              ),
+              _roundChevron(),
             ],
           ),
         ),
@@ -976,7 +985,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
       child: GestureDetector(
         onTap: () => widget.onNavigateTab?.call(hunt ? 3 : 1),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(9, 6, 10, 6),
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
           decoration: _postcard(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
@@ -994,10 +1003,10 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                 hunt
                     ? 'assets/icons/begin_hunt.png'
                     : 'assets/icons/explore_map.png',
-                56,
+                50,
                 zoom: hunt ? 1.12 : 1.3,
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -1006,38 +1015,28 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                     Text(
                       hunt ? 'ADVENTURE' : 'NEARBY',
                       style: _label(
-                        9,
+                        8.5,
                         hunt
                             ? const Color(0xFFB0532C)
                             : const Color(0xFF2E7D73),
                       ),
                     ),
                     const SizedBox(height: 3),
+                    // Shrinks to fit next to the arrow if needed.
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
-                      child: Row(
-                        children: [
-                          Text(title, style: _display(16, _ink)),
-                          const SizedBox(width: 5),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 15,
-                            color: _ink,
-                          ),
-                        ],
-                      ),
+                      child: Text(title, style: _display(15, _ink)),
                     ),
                     const SizedBox(height: 3),
                     Text(
                       hunt
-                          ? 'Collect cultural treasures: '
-                                '$huntFound / $huntTotal found.'
+                          ? 'Collect treasures\n$huntFound / $huntTotal found'
                           : 'Find cultural spots around you.',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.nunito(
-                        fontSize: 11,
+                        fontSize: 10,
                         height: 1.2,
                         fontWeight: FontWeight.w600,
                         color: const Color(0xFF5E514A),
@@ -1046,6 +1045,8 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                   ],
                 ),
               ),
+              const SizedBox(width: 6),
+              _roundChevron(),
             ],
           ),
         ),
