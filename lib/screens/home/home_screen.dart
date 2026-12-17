@@ -597,8 +597,8 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
   final _spotlightController = PageController();
   int _spotlightIndex = 0;
 
-  // The spotlight block reads like a travel journal: a serif display face
-  // for names and titles, and small, spaced-out mono capitals for labels.
+  // Same fonts as the rest of the app: Fredoka for names and titles, and
+  // small, spaced-out Nunito capitals for labels.
   static const Color _ink = Color(0xFF2B211C);
   static const List<Shadow> _softTextShadow = [
     Shadow(color: Color(0x73000000), blurRadius: 10, offset: Offset(0, 1)),
@@ -607,19 +607,19 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
   static TextStyle _display(
     double size,
     Color color, {
-    FontWeight weight = FontWeight.w600,
-  }) => GoogleFonts.playfairDisplay(
+    FontWeight weight = FontWeight.w700,
+  }) => GoogleFonts.fredoka(
     fontSize: size,
     height: 1.05,
     fontWeight: weight,
     color: color,
   );
 
-  static TextStyle _label(double size, Color color) => GoogleFonts.ibmPlexMono(
+  static TextStyle _label(double size, Color color) => GoogleFonts.nunito(
     fontSize: size,
     height: 1.1,
-    fontWeight: FontWeight.w500,
-    letterSpacing: size * 0.18,
+    fontWeight: FontWeight.w800,
+    letterSpacing: size * 0.12,
     color: color,
   );
 
@@ -635,7 +635,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
     ],
   );
 
-  Widget _buildSpotlightSection(int count, int total) {
+  Widget _buildSpotlightSection(int huntFound, int huntTotal) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Center(
@@ -651,7 +651,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                   children: [
                     _buildSpotlightBanner(),
                     const SizedBox(height: 10),
-                    _buildCulturalHuntTeaser(count, total),
+                    _buildAddDiscoveryCard(),
                     const SizedBox(height: 10),
                     SizedBox(
                       height: 78,
@@ -659,7 +659,13 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                         children: [
                           Expanded(child: _buildQuickActionCard(hunt: false)),
                           const SizedBox(width: 10),
-                          Expanded(child: _buildQuickActionCard(hunt: true)),
+                          Expanded(
+                            child: _buildQuickActionCard(
+                              hunt: true,
+                              huntFound: huntFound,
+                              huntTotal: huntTotal,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -869,16 +875,16 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
     );
   }
 
-  Widget _buildCulturalHuntTeaser(int count, int total) {
-    final progress = total == 0 ? 0.0 : (count / total).clamp(0.0, 1.0);
+  /// Invites the user to share a place; opens the Add tab.
+  Widget _buildAddDiscoveryCard() {
     return Semantics(
       button: true,
-      label: 'Cultural Hunt Progress, $count of $total found',
+      label: 'Add a cultural discovery',
       child: GestureDetector(
-        onTap: () => widget.onNavigateTab?.call(3),
+        onTap: () => widget.onNavigateTab?.call(2),
         child: Container(
           height: 58,
-          padding: const EdgeInsets.fromLTRB(8, 7, 12, 7),
+          padding: const EdgeInsets.fromLTRB(8, 5, 10, 5),
           decoration: _postcard(
             gradient: const LinearGradient(
               colors: [Color(0xFF243247), Color(0xFF1F5B57)],
@@ -886,7 +892,20 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
           ),
           child: Row(
             children: [
-              _medallion('assets/icons/hunt_icon.png', 40, zoom: 0.9),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFFF3E6D3), width: 2),
+                ),
+                child: const Icon(
+                  Icons.add_location_alt_rounded,
+                  size: 22,
+                  color: Color(0xFF1F5B57),
+                ),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -894,56 +913,26 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'YOUR JOURNEY',
+                      'SHARE A GEM',
                       style: _label(9, const Color(0xFFF5C77E)),
                     ),
-                    const SizedBox(height: 2),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Cultural Hunt Progress',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: _display(16, Colors.white),
-                          ),
-                        ),
-                        Text(
-                          '$count / $total found',
-                          style: _label(10, const Color(0xE6FFFFFF)),
-                        ),
-                      ],
+                    const SizedBox(height: 1),
+                    Text(
+                      'Add a Cultural Discovery',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _display(16, Colors.white),
                     ),
-                    const SizedBox(height: 5),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: SizedBox(
-                        height: 6,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            const ColoredBox(color: Color(0x33FFFFFF)),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: FractionallySizedBox(
-                                widthFactor: progress,
-                                heightFactor: 1,
-                                child: const DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: [
-                                        Color(0xFFF5C77E),
-                                        Color(0xFFF08A5D),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'Pin food, heritage, murals or crafts for every explorer.',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.nunito(
+                        fontSize: 10.5,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xD9FFFFFF),
                       ),
                     ),
                   ],
@@ -951,17 +940,21 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
               ),
               const SizedBox(width: 10),
               Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: const Color(0x26FFFFFF),
-                  border: Border.all(color: const Color(0x66FFFFFF)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
                 ),
-                child: const Icon(
-                  Icons.arrow_forward_rounded,
-                  size: 15,
-                  color: Colors.white,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF5C77E),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.add_rounded, size: 15, color: _ink),
+                    const SizedBox(width: 3),
+                    Text('Add', style: _display(13, _ink)),
+                  ],
                 ),
               ),
             ],
@@ -971,7 +964,11 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
     );
   }
 
-  Widget _buildQuickActionCard({required bool hunt}) {
+  Widget _buildQuickActionCard({
+    required bool hunt,
+    int huntFound = 0,
+    int huntTotal = 0,
+  }) {
     final title = hunt ? 'Begin Your Hunt' : 'Explore Map';
     return Semantics(
       button: true,
@@ -1034,7 +1031,8 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                     const SizedBox(height: 3),
                     Text(
                       hunt
-                          ? 'Collect unique cultural treasures.'
+                          ? 'Collect cultural treasures: '
+                                '$huntFound / $huntTotal found.'
                           : 'Find cultural spots around you.',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
