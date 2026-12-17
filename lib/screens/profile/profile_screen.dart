@@ -214,7 +214,10 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
     if (!mounted) return;
     _showSnack(
       discoveries.reviewError ??
-          (reviewed.isApproved
+          (discoveries.photoRemoved
+              ? 'Approved, but the photo did not show this place and was '
+                    'removed: ${reviewed.reviewNote ?? ''}'
+              : reviewed.isApproved
               ? 'Approved: it is now on the map.'
               : 'Rejected: ${reviewed.reviewNote ?? ''}'),
       isError: !reviewed.isApproved,
