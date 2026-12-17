@@ -597,8 +597,8 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
   final _spotlightController = PageController();
   int _spotlightIndex = 0;
 
-  // The spotlight block reads like a travel journal: a serif display face
-  // for names and titles, and small, spaced-out mono capitals for labels.
+  // Same fonts as the rest of the app: Fredoka for names and titles, and
+  // small, spaced-out Nunito capitals for labels.
   static const Color _ink = Color(0xFF2B211C);
   static const List<Shadow> _softTextShadow = [
     Shadow(color: Color(0x73000000), blurRadius: 10, offset: Offset(0, 1)),
@@ -607,19 +607,19 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
   static TextStyle _display(
     double size,
     Color color, {
-    FontWeight weight = FontWeight.w600,
-  }) => GoogleFonts.playfairDisplay(
+    FontWeight weight = FontWeight.w700,
+  }) => GoogleFonts.fredoka(
     fontSize: size,
     height: 1.05,
     fontWeight: weight,
     color: color,
   );
 
-  static TextStyle _label(double size, Color color) => GoogleFonts.ibmPlexMono(
+  static TextStyle _label(double size, Color color) => GoogleFonts.nunito(
     fontSize: size,
     height: 1.1,
-    fontWeight: FontWeight.w500,
-    letterSpacing: size * 0.18,
+    fontWeight: FontWeight.w800,
+    letterSpacing: size * 0.12,
     color: color,
   );
 
