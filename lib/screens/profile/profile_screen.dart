@@ -981,29 +981,44 @@ Widget _buildBadgeIcon(Map<String, dynamic> badge) {
         ),
         const SizedBox(height: 10),
         SizedBox(
-          height: 116,
+          height: 252,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             itemCount: _badges.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            separatorBuilder: (_, _) => const SizedBox(width: 14),
             itemBuilder: (context, index) {
               final badge = _badges[index];
               final isUnlocked = badge['status'] == 'Unlocked';
+              final status = badge['status'] as String;
+              final inProgress = status.startsWith('In');
+              final match = RegExp(r'\((\d+)/(\d+)\)').firstMatch(status);
+              final current = int.tryParse(match?.group(1) ?? '') ?? 0;
+              final goal = int.tryParse(match?.group(2) ?? '') ?? 1;
+              final progress = (current / goal).clamp(0.0, 1.0);
+              final accent = isUnlocked
+                  ? const Color(0xFFC79D43)
+                  : inProgress
+                      ? const Color(0xFF4C9AC5)
+                      : const Color(0xFF9B9188);
 
               return GestureDetector(
                 onTap: () => _showBadgeDetails(badge),
                 child: Container(
-                  width: 104,
+                  width: 166,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: isUnlocked ? (badge['bg'] as Color) : Colors.white,
-                    borderRadius: BorderRadius.circular(18),
+                    color: isUnlocked
+                        ? const Color(0xFFFFF8E8)
+                        : inProgress
+                            ? const Color(0xFFF7FBFD)
+                            : const Color(0xFFFAF9F6),
+                    borderRadius: BorderRadius.circular(20),
                     border: Border.all(
                       color: isUnlocked
-                          ? (badge['border'] as Color)
-                          : const Color(0xFFD6CBC3),
-                      width: 1.8,
+                          ? const Color(0xFFD6BD7B)
+                          : const Color(0xFFD8D3CB),
+                      width: 1.4,
                     ),
                     boxShadow: [
                       BoxShadow(
@@ -1018,15 +1033,63 @@ Widget _buildBadgeIcon(Map<String, dynamic> badge) {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _buildBadgeIcon(badge),
-                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isUnlocked
+                              ? const Color(0xFFFFE9B0)
+                              : inProgress
+                                  ? const Color(0xFFDDF1FC)
+                                  : const Color(0xFFEAE7E2),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: accent.withValues(alpha: .4),
+                          ),
+                        ),
+                        child: Text(
+                          isUnlocked
+                              ? '✦ COMPLETED'
+                              : inProgress
+                                  ? '◴ IN PROGRESS'
+                                  : '♙ HAVEN’T EXPLORED',
+                          style: GoogleFonts.nunito(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                            color: accent,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Container(
+                        width: 104,
+                        height: 104,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isUnlocked
+                              ? const Color(0xFFFFF0C8)
+                              : Colors.white.withValues(alpha: .8),
+                          border: Border.all(
+                            color: accent.withValues(alpha: .38),
+                            width: 3,
+                          ),
+                        ),
+                        child: Opacity(
+                          opacity: isUnlocked ? 1 : inProgress ? .9 : .56,
+                          child: _buildBadgeIcon(badge),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       Text(
                         badge['name'] as String,
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.fredoka(
-                          fontSize: 11.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: isUnlocked
                               ? AppColors.darkBrown
@@ -1037,15 +1100,25 @@ Widget _buildBadgeIcon(Map<String, dynamic> badge) {
                       Text(
                         isUnlocked
                             ? 'Unlocked ✓'
-                            : (badge['status'] as String).startsWith('In')
+                            : inProgress
                             ? 'In Progress'
-                            : 'Locked',
+                            : 'Haven’t Explored',
                         style: GoogleFonts.nunito(
-                          fontSize: 9.5,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           color: isUnlocked
                               ? const Color(0xFF2E856E)
-                              : AppColors.secondaryText,
+                              : accent,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 6,
+                          backgroundColor: const Color(0xFFE5E1DB),
+                          valueColor: AlwaysStoppedAnimation<Color>(accent),
                         ),
                       ),
                     ],
