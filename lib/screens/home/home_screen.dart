@@ -551,18 +551,91 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Cultural Spotlight Banner
+  // 4. Destination Spotlight & Journey Cards
   // ---------------------------------------------------------------------------
+  // Each slide: English name, name in the local script, a region label,
+  // a short tagline, and how to crop the illustration (some have white
+  // margins baked in, so they are zoomed slightly).
   static const _spotlights = [
-    (label: 'Italy', asset: 'italy'),
-    (label: 'Japan', asset: 'japan'),
-    (label: 'Morocco', asset: 'morocco'),
-    (label: 'Great Wall of China', asset: 'great_wall_china'),
+    (
+      label: 'Italy',
+      native: 'Italia',
+      region: 'Southern Europe',
+      tagline: 'Piazzas · Frescoes · Old bridges',
+      asset: 'italy',
+      scale: 1.02,
+      align: Alignment.center,
+    ),
+    (
+      label: 'Japan',
+      native: '日本',
+      region: 'East Asia',
+      tagline: 'Temples · Sakura · Mount Fuji',
+      asset: 'japan',
+      scale: 1.04,
+      align: Alignment(0, -0.48),
+    ),
+    (
+      label: 'Morocco',
+      native: 'المغرب',
+      region: 'North Africa',
+      tagline: 'Zellige · Riads · Medina gates',
+      asset: 'morocco',
+      scale: 1.16,
+      align: Alignment.center,
+    ),
+    (
+      label: 'Great Wall',
+      native: '长城',
+      region: 'China',
+      tagline: 'Watchtowers · Lanterns · Ramparts',
+      asset: 'great_wall_china',
+      scale: 1.14,
+      align: Alignment.center,
+    ),
   ];
   final _spotlightController = PageController();
   int _spotlightIndex = 0;
 
-  Widget _buildSpotlightSection(int count, int total) {
+  // Same fonts as the rest of the app: Fredoka for names and titles, and
+  // small, spaced-out Nunito capitals for labels.
+  static const Color _ink = Color(0xFF2B211C);
+  static const List<Shadow> _softTextShadow = [
+    Shadow(color: Color(0x73000000), blurRadius: 10, offset: Offset(0, 1)),
+  ];
+
+  static TextStyle _display(
+    double size,
+    Color color, {
+    FontWeight weight = FontWeight.w700,
+  }) => GoogleFonts.fredoka(
+    fontSize: size,
+    height: 1.05,
+    fontWeight: weight,
+    color: color,
+  );
+
+  static TextStyle _label(double size, Color color) => GoogleFonts.nunito(
+    fontSize: size,
+    height: 1.1,
+    fontWeight: FontWeight.w800,
+    letterSpacing: size * 0.12,
+    color: color,
+  );
+
+  /// White-framed, softly shadowed card shared by the banner and the
+  /// journey cards below it.
+  BoxDecoration _postcard({Color? color, Gradient? gradient}) => BoxDecoration(
+    color: color,
+    gradient: gradient,
+    borderRadius: BorderRadius.circular(22),
+    border: Border.all(color: Colors.white, width: 2),
+    boxShadow: const [
+      BoxShadow(color: Color(0x2E5A4033), blurRadius: 14, offset: Offset(0, 6)),
+    ],
+  );
+
+  Widget _buildSpotlightSection(int huntFound, int huntTotal) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Center(
@@ -577,15 +650,24 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                 child: Column(
                   children: [
                     _buildSpotlightBanner(),
-                    const SizedBox(height: 12),
-                    _buildCulturalHuntTeaser(count, total),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(child: _buildQuickActionCard(hunt: false)),
-                        const SizedBox(width: 10),
-                        Expanded(child: _buildQuickActionCard(hunt: true)),
-                      ],
+                    const SizedBox(height: 10),
+                    _buildAddDiscoveryCard(),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 78,
+                      child: Row(
+                        children: [
+                          Expanded(child: _buildQuickActionCard(hunt: false)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _buildQuickActionCard(
+                              hunt: true,
+                              huntFound: huntFound,
+                              huntTotal: huntTotal,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -596,20 +678,6 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
       ),
     );
   }
-
-  BoxDecoration _panel(Color tint, Color border, double radius) =>
-      BoxDecoration(
-        gradient: LinearGradient(colors: [tint, const Color(0xFFFFFBF5), tint]),
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: border),
-        boxShadow: const [
-          BoxShadow(
-            color: AppColors.cardShadow,
-            blurRadius: 4,
-            offset: Offset(0, 3),
-          ),
-        ],
-      );
 
   void _selectSpotlight(int index) {
     _spotlightController.animateToPage(
@@ -621,326 +689,366 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
 
   Widget _buildSpotlightBanner() {
     return Container(
-      height: 138,
+      height: 148,
       clipBehavior: Clip.antiAlias,
-      decoration: _panel(const Color(0xFFFFF6E5), Colors.white, 26),
-      padding: const EdgeInsets.all(2),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(23),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            PageView.builder(
-              controller: _spotlightController,
-              itemCount: _spotlights.length,
-              onPageChanged: (index) => setState(() => _spotlightIndex = index),
-              itemBuilder: (context, index) => GestureDetector(
+      decoration: _postcard(color: const Color(0xFFF3E9DC)),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PageView.builder(
+            controller: _spotlightController,
+            itemCount: _spotlights.length,
+            onPageChanged: (index) => setState(() => _spotlightIndex = index),
+            itemBuilder: (context, index) {
+              final spot = _spotlights[index];
+              return GestureDetector(
                 onTap: () => _selectSpotlight((index + 1) % _spotlights.length),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
                     Transform.scale(
-                      scale: index == 2 ? 1.16 : 1.04,
+                      scale: spot.scale,
                       child: Image.asset(
-                        'assets/spotlight/${_spotlights[index].asset}_spotlight.png',
+                        'assets/spotlight/${spot.asset}_spotlight.png',
                         fit: BoxFit.cover,
-                        alignment: index == 1
-                            ? const Alignment(0, -0.48)
-                            : Alignment.center,
+                        alignment: spot.align,
                       ),
                     ),
+                    // Dark wash towards the bottom left so the white type
+                    // stays readable on the bright watercolours.
                     const DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
+                          begin: Alignment.topRight,
+                          end: Alignment.bottomLeft,
                           colors: [
-                            Color(0xAAFFF7E7),
-                            Color(0xFFFFF7E7),
-                            Color(0xF8FFF7E7),
-                            Color(0x00FFF7E7),
+                            Color(0x00160E09),
+                            Color(0x12160E09),
+                            Color(0x8C160E09),
+                            Color(0xD1160E09),
                           ],
-                          stops: [0, 0.12, 0.36, 0.58],
+                          stops: [0, 0.38, 0.72, 1],
                         ),
                       ),
                     ),
                     Positioned(
-                      left: 36,
-                      top: 14,
-                      width: 174,
-                      child: Transform.rotate(
-                        angle: -0.065,
-                        child: Column(
-                          children: [
-                            Text(
-                              'Cultural\nSpotlight',
-                              textAlign: TextAlign.center,
-                              style: GoogleFonts.fredoka(
-                                fontSize: 29,
-                                height: 0.94,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF683310),
-                              ),
-                            ),
-                            const SizedBox(height: 7),
-                            ClipPath(
-                              clipper: const _RibbonClipper(),
-                              child: Container(
-                                width: 170,
-                                height: 26,
-                                alignment: Alignment.center,
-                                decoration: const BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [
-                                      Color(0xFF168961),
-                                      Color(0xFF42B890),
-                                      Color(0xFF168961),
-                                    ],
-                                  ),
-                                ),
+                      left: 16,
+                      top: 13,
+                      child: _glassTag(spot.region.toUpperCase()),
+                    ),
+                    Positioned(
+                      left: 20,
+                      right: 110,
+                      bottom: 18,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Flexible(
                                 child: Text(
-                                  _spotlights[index].label,
-                                  style: GoogleFonts.nunito(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                  ),
+                                  spot.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _display(
+                                    34,
+                                    Colors.white,
+                                  ).copyWith(shadows: _softTextShadow),
                                 ),
                               ),
+                              const SizedBox(width: 10),
+                              Text(
+                                spot.native,
+                                style: _display(
+                                  17,
+                                  const Color(0xE6FFFFFF),
+                                  weight: FontWeight.w400,
+                                ).copyWith(shadows: _softTextShadow),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          Text(
+                            spot.tagline.toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _label(
+                              10.5,
+                              const Color(0xEBFFFFFF),
+                            ).copyWith(shadows: _softTextShadow),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          // Page indicator: the current slide is a longer white pill.
+          Positioned(
+            right: 12,
+            bottom: 10,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0x8C160E09),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: const Color(0x66FFFFFF)),
+              ),
+              child: Row(
+                children: List.generate(_spotlights.length, (index) {
+                  final selected = index == _spotlightIndex;
+                  return Semantics(
+                    label: _spotlights[index].label,
+                    button: true,
+                    selected: selected,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _selectSpotlight(index),
+                      child: SizedBox(
+                        width: selected ? 30 : 16,
+                        height: 22,
+                        child: Center(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 250),
+                            width: selected ? 20 : 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? Colors.white
+                                  : const Color(0xA6FFFFFF),
+                              borderRadius: BorderRadius.circular(3),
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
-                    const Positioned(
-                      left: 184,
-                      top: 12,
-                      child: Icon(
-                        Icons.auto_awesome,
-                        size: 22,
-                        color: Color(0xFFFFB300),
+                  );
+                }),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Small smoked-glass label, e.g. the region on the banner.
+  Widget _glassTag(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0x4D160E09),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0x80FFFFFF)),
+      ),
+      child: Text(text, style: _label(9.5, Colors.white)),
+    );
+  }
+
+  /// Illustration in a white round frame (the art has a white background).
+  Widget _medallion(String asset, double size, {double zoom = 1}) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFF3E6D3), width: 2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2E000000),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipOval(
+        child: Transform.scale(
+          scale: zoom,
+          child: Image.asset(asset, fit: BoxFit.contain),
+        ),
+      ),
+    );
+  }
+
+  /// Round outlined "›" button used on the journey cards.
+  Widget _roundChevron() {
+    return Container(
+      width: 24,
+      height: 24,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0x99FFFFFF),
+        border: Border.all(color: AppColors.darkBrown, width: 1.2),
+      ),
+      child: const Icon(
+        Icons.chevron_right_rounded,
+        size: 18,
+        color: AppColors.darkBrown,
+      ),
+    );
+  }
+
+  /// Invites the user to share a place; opens the Add tab.
+  Widget _buildAddDiscoveryCard() {
+    const purple = Color(0xFF7E57A8);
+    return Semantics(
+      button: true,
+      label: 'Add a cultural discovery',
+      child: GestureDetector(
+        onTap: () => widget.onNavigateTab?.call(2),
+        child: Container(
+          height: 58,
+          padding: const EdgeInsets.fromLTRB(8, 5, 12, 5),
+          // Soft lavender panel with a purple outline.
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFFEEE1F7), Color(0xFFFFFBF5), Color(0xFFEEE1F7)],
+            ),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: const Color(0xFFB598D4), width: 1.5),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x2E5A4033),
+                blurRadius: 14,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFFD9C7EC), width: 2),
+                ),
+                child: const Icon(
+                  Icons.add_location_alt_rounded,
+                  size: 22,
+                  color: purple,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('SHARE A GEM', style: _label(9, purple)),
+                    const SizedBox(height: 1),
+                    Text(
+                      'Add a Cultural Discovery',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _display(16, AppColors.darkBrown),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'Pin food, heritage, murals or crafts for every explorer.',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.nunito(
+                        fontSize: 10.5,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.secondaryText,
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
-            Positioned(
-              left: 74,
-              bottom: 0,
-              child: Row(
-                children: List.generate(
-                  _spotlights.length,
-                  (index) => Semantics(
-                    label: _spotlights[index].label,
-                    button: true,
-                    selected: index == _spotlightIndex,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _selectSpotlight(index),
-                      child: SizedBox(
-                        width: 24,
-                        height: 26,
-                        child: Center(
-                          child: Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: index == _spotlightIndex
-                                  ? AppColors.primaryTeal
-                                  : const Color(0xFFD8CFC2),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              _roundChevron(),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildCulturalHuntTeaser(int count, int total) {
-    return GestureDetector(
-      onTap: () => widget.onNavigateTab?.call(3),
-      child: Container(
-        height: 56,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: _panel(
-          const Color(0xFFEEE1F7),
-          const Color(0xFFB598D4),
-          30,
-        ),
-        child: Row(
-          children: [
-            Transform.scale(
-              scale: 1.25,
-              child: Image.asset(
-                'assets/icons/hunt_icon.png',
-                width: 66,
-                height: 46,
-              ),
+  Widget _buildQuickActionCard({
+    required bool hunt,
+    int huntFound = 0,
+    int huntTotal = 0,
+  }) {
+    final title = hunt ? 'Begin Your Hunt' : 'Explore Map';
+    return Semantics(
+      button: true,
+      label: title,
+      child: GestureDetector(
+        onTap: () => widget.onNavigateTab?.call(hunt ? 3 : 1),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          decoration: _postcard(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: hunt
+                  // Warm apricot, like the Morocco courtyard.
+                  ? const [Color(0xFFFCE7CF), Color(0xFFF7D6CC)]
+                  // Sky to sage, like the Italian riverside.
+                  : const [Color(0xFFDCEEF6), Color(0xFFE3F1DE)],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Cultural Hunt Progress',
-                        style: GoogleFonts.fredoka(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.darkBrown,
-                        ),
-                      ),
-                      Text(
-                        '$count / $total Found',
-                        style: GoogleFonts.nunito(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.primaryTeal,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: LinearProgressIndicator(
-                      value: total == 0 ? 0 : count / total,
-                      minHeight: 9,
-                      borderRadius: BorderRadius.circular(8),
-                      backgroundColor: const Color(0xFFE9E4EB),
-                      color: const Color(0xFF32BE9B),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Icon(Icons.chevron_right_rounded, color: AppColors.darkBrown),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildQuickActionCard({required bool hunt}) {
-    return GestureDetector(
-      onTap: () => widget.onNavigateTab?.call(hunt ? 3 : 1),
-      child: Container(
-        height: 86,
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        decoration: hunt
-            ? _panel(const Color(0xFFFFF0CF), const Color(0xFFE4BF72), 21)
-            : _panel(const Color(0xFFEBF6E6), const Color(0xFF98C995), 21),
-        child: Row(
-          children: [
-            Transform.scale(
-              scale: hunt ? 1.02 : 1.1,
-              child: Image.asset(
+          ),
+          child: Row(
+            children: [
+              _medallion(
                 hunt
                     ? 'assets/icons/begin_hunt.png'
                     : 'assets/icons/explore_map.png',
-                width: 78,
-                height: 76,
-                fit: BoxFit.contain,
+                50,
+                zoom: hunt ? 1.12 : 1.3,
               ),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      hunt ? 'Begin Your Hunt' : 'Explore Map',
-                      style: GoogleFonts.fredoka(
-                        fontSize: 16,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      hunt ? 'ADVENTURE' : 'NEARBY',
+                      style: _label(
+                        8.5,
+                        hunt
+                            ? const Color(0xFFB0532C)
+                            : const Color(0xFF2E7D73),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    // Shrinks to fit next to the arrow if needed.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(title, style: _display(15, _ink)),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      hunt
+                          ? 'Collect treasures\n$huntFound / $huntTotal found'
+                          : 'Find cultural spots around you.',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.nunito(
+                        fontSize: 10,
+                        height: 1.2,
                         fontWeight: FontWeight.w600,
-                        color: hunt
-                            ? const Color(0xFF952E0E)
-                            : AppColors.darkBrown,
+                        color: const Color(0xFF5E514A),
                       ),
                     ),
-                  ),
-                  SizedBox(height: hunt ? 2 : 5),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            hunt
-                                ? 'Collect unique\ncultural treasures.'
-                                : 'Find cultural spots\naround you.',
-                            style: GoogleFonts.nunito(
-                              fontSize: 12,
-                              height: 1.08,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.secondaryText,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.darkBrown),
-                        ),
-                        child: const Icon(
-                          Icons.chevron_right_rounded,
-                          size: 17,
-                          color: AppColors.darkBrown,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (hunt)
-                    Center(
-                      child: Container(
-                        margin: const EdgeInsets.only(top: 3),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          gradient: const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0xFF4BCBAB), AppColors.primaryTeal],
-                          ),
-                        ),
-                        child: Text(
-                          'Start →',
-                          style: GoogleFonts.nunito(
-                            fontSize: 12,
-                            height: 1.2,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: 6),
+              _roundChevron(),
+            ],
+          ),
         ),
       ),
     );
@@ -1402,18 +1510,4 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
       },
     );
   }
-}
-
-class _RibbonClipper extends CustomClipper<Path> {
-  const _RibbonClipper();
-  @override
-  Path getClip(Size size) => Path()
-    ..lineTo(size.width, 0)
-    ..lineTo(size.width - 6, size.height / 2)
-    ..lineTo(size.width, size.height)
-    ..lineTo(0, size.height)
-    ..lineTo(6, size.height / 2)
-    ..close();
-  @override
-  bool shouldReclip(_RibbonClipper oldClipper) => false;
 }

@@ -53,6 +53,28 @@ void main() {
       expect(vm.mine.first.isApproved, isTrue);
       expect(vm.feed.length, before + 1);
       expect(vm.reviewError, isNull);
+      expect(vm.photoRemoved, isFalse);
+    });
+
+    test('an unrelated photo is removed but the place is still shared', () async {
+      service.reviewer = (d) => d.copyWith(
+        isApproved: true,
+        imageUrl: '',
+        reviewNote: 'The photo shows a cat, not this market.',
+      );
+      await vm.load(userId: 'u1');
+      final created = (await vm.create(draft(), photo: Uint8List(3)))!;
+
+      expect(vm.photoRemoved, isTrue);
+      expect(created.isApproved, isTrue);
+      expect(created.hasCustomImage, isFalse);
+      expect(created.reviewNote, contains('cat'));
+      expect(vm.feed.any((d) => d.id == created.id), isTrue);
+
+      // The next review starts with a clean flag.
+      service.reviewer = (d) => d.copyWith(isApproved: true);
+      await vm.create(draft(), photo: Uint8List(3));
+      expect(vm.photoRemoved, isFalse);
     });
 
     test('a post rejected by the AI stays out of the feed with a reason', () async {

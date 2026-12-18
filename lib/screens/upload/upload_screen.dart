@@ -346,6 +346,10 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
     }
 
     final reviewError = discoveries.reviewError;
+    if (discoveries.photoRemoved) {
+      await _showPhotoRemovedAlert(saved);
+      if (!mounted) return;
+    }
     if (_isEditing) {
       _showMessage(
         reviewError ??
@@ -361,6 +365,60 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
     } else {
       _showSuccessDialog(saved, reviewError);
     }
+  }
+
+  /// The AI accepted the place but its photo showed something else, so the
+  /// photo was deleted. Tells the poster before the usual result.
+  Future<void> _showPhotoRemovedAlert(Discovery saved) {
+    // The form still shows the deleted photo; clear it to match the post.
+    setState(() {
+      _pickedImageBytes = null;
+      _existingImageUrl = null;
+    });
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9F0),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(color: Color(0xFFB4483A), width: 2),
+        ),
+        icon: const Icon(
+          Icons.hide_image_rounded,
+          size: 40,
+          color: Color(0xFFB4483A),
+        ),
+        title: Text(
+          'Photo removed',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.fredoka(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFFB4483A),
+          ),
+        ),
+        content: Text(
+          '${saved.reviewNote ?? 'Your photo does not show this place.'}\n\n'
+          'The photo was wrong for "${saved.title}", so we removed it. Your '
+          'post is still shared. Edit it from your profile to add a photo of '
+          'the actual place.',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.nunito(
+            fontSize: 14,
+            height: 1.4,
+            fontWeight: FontWeight.w600,
+            color: AppColors.darkBrown,
+          ),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showSuccessDialog(Discovery saved, String? reviewError) {
