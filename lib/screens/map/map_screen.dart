@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -15,13 +16,16 @@ import '../../core/models/creature_model.dart';
 import '../../core/models/discovery_model.dart';
 import '../../core/theme/app_colors.dart';
 import '../../viewmodels/app_data.dart';
+import '../../services/hunt_location.dart';
 
 class MapScreen extends StatefulWidget {
+  final bool active;
   final Discovery? initialSelectedDiscovery;
   final void Function(int tabIndex)? onNavigateTab;
 
   const MapScreen({
     super.key,
+    this.active = true,
     this.initialSelectedDiscovery,
     this.onNavigateTab,
   });
@@ -30,7 +34,7 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> with AppDataListener {
+class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBindingObserver {
   final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
 
@@ -56,8 +60,19 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
   List<Discovery> get _discoveries => appData.discoveries.feed;
 
   // Hunt proximity feature
-  bool _isNearHuntLocation = false;
-  CulturalCreature? _nearbyCreature;
+  Position? _huntFix;
+  Timer? _refresh;
+  int _generation = 0;
+  bool _foreground = true;
+  bool _collecting = false;
+
+  CulturalCreature? get _nearbyCreature => !_hasLiveLocation ? null : HuntLocation.preview(
+    _huntFix, appData.collection.isCollected,
+  );
+  bool _canCollect(CulturalCreature creature) =>
+      HuntLocation.nearest(_huntFix, appData.collection.isCollected)?.id == creature.id;
+
+  bool get _isNearHuntLocation => _nearbyCreature != null;
 
   static const double _minMapZoom = 2.0;
   static const double _maxMapZoom = 19.0;
@@ -75,11 +90,36 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
       _hasCenteredOnInitialGps = true;
     }
 
-    _detectLiveGpsLocation();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.active) _detectLiveGpsLocation();
+  }
+
+  @override
+  void didUpdateWidget(MapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active) _restartTracking();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) return;
+    _foreground = state == AppLifecycleState.resumed;
+    _restartTracking();
+  }
+
+  void _restartTracking() {
+    _generation++;
+    _refresh?.cancel();
+    _huntFix = null;
+    _hasLiveLocation = false;
+    _isLocatingLiveGps = false;
+    if (widget.active && _foreground) _detectLiveGpsLocation();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _refresh?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -89,7 +129,11 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
   // Queries real device sensors via Geolocator.
   // ---------------------------------------------------------------------------
   Future<void> _detectLiveGpsLocation({bool forceCenterCamera = false}) async {
-    if (mounted) {
+    if (!mounted || !widget.active || !_foreground) return;
+    final generation = ++_generation;
+    _refresh?.cancel();
+    bool current() => mounted && generation == _generation;
+    if (!_hasLiveLocation || forceCenterCamera) {
       setState(() {
         _isLocatingLiveGps = true;
         _locationStatusText = 'Finding your location...';
@@ -97,6 +141,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
     }
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!current()) return;
       if (!serviceEnabled) {
         if (mounted) {
           setState(() {
@@ -109,10 +154,12 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
       }
 
       var permission = await Geolocator.checkPermission();
+      if (!current()) return;
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
 
+      if (!current()) return;
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
         if (mounted) {
@@ -127,14 +174,10 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
         return;
       }
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 10),
-        ),
-      );
-
-      if (mounted) {
+      try {
+        final position = await HuntLocation.read();
+        if (!current()) return;
+        _huntFix = position;
         final detectedLocation = LatLng(position.latitude, position.longitude);
         setState(() {
           _liveLocation = detectedLocation;
@@ -158,8 +201,13 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
           _currentZoom = targetZoom;
           _mapController.move(detectedLocation, targetZoom);
         }
+      } finally {
+        if (current()) {
+          _refresh = Timer(const Duration(seconds: 12), _detectLiveGpsLocation);
+        }
       }
     } catch (e) {
+      if (!current()) return;
       debugPrint('Live GPS error: $e');
       if (mounted) {
         setState(() {
@@ -228,11 +276,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
               setState(() => _selectedDiscovery = discovery);
               _ensureMarkerVisible(LatLng(lat, lng));
             },
-            child: Icon(
-              Icons.location_on_rounded,
-              color: discovery.category.borderColor,
-              size: 42,
-            ),
+            child: _discoveryPin(discovery),
           ),
         ),
       );
@@ -269,7 +313,10 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
           width: 42,
           height: 42,
           child: GestureDetector(
-            onTap: () => _showHuntEncounterModal(_nearbyCreature!),
+            onTap: () {
+              final creature = _nearbyCreature;
+              if (creature != null) _showHuntEncounterModal(creature);
+            },
             child: const Icon(
               Icons.pets_rounded,
               color: Color(0xFFD98BA8),
@@ -286,6 +333,32 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
   // ---------------------------------------------------------------------------
   // Camera & Navigation Actions
   // ---------------------------------------------------------------------------
+  Widget _discoveryPin(Discovery discovery) {
+    final fallback = Icon(
+      Icons.location_on_rounded,
+      color: discovery.category.borderColor,
+      size: 42,
+    );
+    if (!discovery.hasCustomImage) return fallback;
+    return Center(
+      child: CircleAvatar(
+        radius: 22,
+        backgroundColor: discovery.category.borderColor,
+        child: ClipOval(
+          child: Image.network(
+            discovery.imageUrl,
+            width: 38,
+            height: 38,
+            cacheWidth: 120,
+            fit: BoxFit.cover,
+            semanticLabel: discovery.title,
+            errorBuilder: (_, _, _) => const Icon(Icons.place, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _ensureMarkerVisible(LatLng point) {
     if (_usePrototypeMap || !_mapReady || !mounted) return;
     final camera = _mapController.camera;
@@ -408,31 +481,18 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
   // Cultural Hunt Proximity Encounter (matching Image 3)
   // (Zero emojis, empty image link slot ready for user's insert image)
   // ---------------------------------------------------------------------------
-  void _triggerHuntProximitySimulation() {
-    final creature = CulturalCreature.curatedGlobalCreatures.first;
-    setState(() {
-      _isNearHuntLocation = true;
-      _nearbyCreature = creature;
-    });
-
-    _showHuntEncounterModal(creature);
-  }
-
-  Future<void> _collectCreature(CulturalCreature creature) async {
+  Future<void> _collectCreature(BuildContext dialog, CulturalCreature creature) async {
+    if (_collecting) return;
+    _collecting = true;
     final collection = appData.collection;
-    if (collection.isCollected(creature.id)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${creature.name} is already in your Hunt collection'),
-          backgroundColor: AppColors.gold,
-        ),
-      );
-      return;
-    }
-
     final saved = await collection.collect(creature);
+    _collecting = false;
     if (!mounted) return;
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.of(dialog).pop();
+    }
     if (!saved) {
+      setState(() => _huntFix = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -445,7 +505,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
     }
 
     if (mounted) {
-      Navigator.of(context, rootNavigator: true).pop();
+      setState(() => _huntFix = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -482,6 +542,8 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
   }
 
   void _showHuntEncounterModal(CulturalCreature creature) {
+    if (_nearbyCreature?.id != creature.id) return;
+    final reached = _canCollect(creature);
     showDialog(
       context: context,
       barrierDismissible: true,
@@ -524,7 +586,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'Cultural Treasure Found!',
+                          reached ? 'Treasure Found!' : '${creature.huntArea} Hunt',
                           style: GoogleFonts.fredoka(
                             fontSize: 19,
                             fontWeight: FontWeight.w700,
@@ -710,7 +772,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
                   ),
                 ),
                 child: Text(
-                  creature.country,
+                  creature.huntArea == creature.country ? creature.country : '${creature.huntArea}, ${creature.country}',
                   style: GoogleFonts.fredoka(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -721,7 +783,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
 
               const SizedBox(height: 10),
 
-              // Highlight Box: "You reached an eligible Hunt location."
+              // Highlight Box: "You?re within 50 m. Collect to verify your GPS location."
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Container(
@@ -747,7 +809,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'You reached an eligible Hunt location.',
+                          reached ? 'Within 50 m of ${creature.eligibleLocation}' : 'Get within 50 m of ${creature.eligibleLocation} to collect.',
                           style: GoogleFonts.fredoka(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -788,7 +850,18 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
                     Expanded(
                       flex: 6,
                       child: GestureDetector(
-                        onTap: () => _collectCreature(creature),
+                        onTap: () {
+                          if (reached) {
+                            _collectCreature(ctx, creature);
+                          } else {
+                            Navigator.pop(ctx);
+                            if (_mapReady) {
+                              _mapController.move(
+                                LatLng(creature.latitude, creature.longitude), 17,
+                              );
+                            }
+                          }
+                        },
                         child: Container(
                           height: 48,
                           decoration: BoxDecoration(
@@ -810,7 +883,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
                           ),
                           child: Center(
                             child: Text(
-                              'Collect Now',
+                              reached ? 'Collect Now' : 'Show on Map',
                               style: GoogleFonts.fredoka(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
@@ -1292,7 +1365,12 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
           Expanded(
             child: TextField(
               controller: _searchController,
-              onChanged: (val) => setState(() => _searchQuery = val),
+              onChanged: (val) {
+                setState(() => _searchQuery = val);
+                appData.discoveries.recordSearch(val);
+              },
+              onSubmitted: (val) =>
+                  appData.discoveries.recordSearch(val, submitted: true),
               style: GoogleFonts.nunito(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1528,7 +1606,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Hunt location reached in ${creature.country}!',
+              _canCollect(creature) ? '${creature.huntArea} hunt reached!' : 'Nearby hunt: ${creature.huntArea}',
               style: GoogleFonts.fredoka(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -1546,7 +1624,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
                 border: Border.all(color: const Color(0xFF2E856E), width: 1.2),
               ),
               child: Text(
-                'Open Encounter',
+                _canCollect(creature) ? 'Open Encounter' : 'Preview',
                 style: GoogleFonts.fredoka(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -1582,35 +1660,6 @@ class _MapScreenState extends State<MapScreen> with AppDataListener {
               icon: const Icon(Icons.pan_tool_outlined, size: 20),
             ),
           ),
-        // Hunt Proximity Test Action
-        GestureDetector(
-          onTap: _triggerHuntProximitySimulation,
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFE0ED),
-              shape: BoxShape.circle,
-              border: Border.all(color: const Color(0xFF5A4D47), width: 1.8),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0xFFD6CBC3),
-                  offset: Offset(0, 3),
-                  blurRadius: 0,
-                ),
-              ],
-            ),
-            child: const Center(
-              child: Icon(
-                Icons.pets_rounded,
-                color: Color(0xFFD98BA8),
-                size: 20,
-              ),
-            ),
-          ),
-        ),
-
         // Recenter Live GPS Target Button (Image 1) - Reads live GPS in Johor, Malaysia!
         GestureDetector(
           onTap: _recenterToCurrentLocation,
