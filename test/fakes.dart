@@ -1,3 +1,4 @@
+import 'package:geolocator/geolocator.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -44,7 +45,9 @@ class FakeDiscoveryService implements DiscoveryService {
       id: 'new-${_nextId++}',
       userId: userId,
       isApproved: false,
-      imageUrl: photo != null ? 'https://x/object/public/discoveries/p.jpg' : '',
+      imageUrl: photo != null
+          ? 'https://x/object/public/discoveries/p.jpg'
+          : '',
       createdAt: DateTime.now(),
     );
     rows.add(created);
@@ -121,7 +124,11 @@ class FakeCollectionService implements CollectionService {
   };
 
   @override
-  Future<DateTime> collect(String userId, String creatureId) async {
+  Future<DateTime> collect(
+    String userId,
+    String creatureId,
+    Position fix,
+  ) async {
     if (failWith != null) throw failWith!;
     final now = DateTime.now();
     collected[creatureId] = now;
