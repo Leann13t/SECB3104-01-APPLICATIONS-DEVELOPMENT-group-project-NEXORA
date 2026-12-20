@@ -130,6 +130,11 @@ class Discovery {
   /// Waiting for the AI review (or the review could not run yet).
   bool get isPending => !isApproved && !isRejected;
 
+  bool matchesSearch(String query) =>
+      title.toLowerCase().contains(query) ||
+      location.toLowerCase().contains(query) ||
+      description.toLowerCase().contains(query);
+
   bool get hasCustomImage => imageUrl.trim().isNotEmpty;
 
   bool isOwnedBy(String? uid) => uid != null && userId == uid;
