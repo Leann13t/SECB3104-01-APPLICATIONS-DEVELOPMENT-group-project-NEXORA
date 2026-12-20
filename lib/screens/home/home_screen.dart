@@ -39,12 +39,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
     return _allDiscoveries.where((d) {
       final matchesCategory =
           _selectedCategory == null || d.category == _selectedCategory;
-      final matchesSearch =
-          query.isEmpty ||
-          d.title.toLowerCase().contains(query) ||
-          d.location.toLowerCase().contains(query) ||
-          d.description.toLowerCase().contains(query);
-      return matchesCategory && matchesSearch;
+      return matchesCategory && d.matchesSearch(query);
     }).toList();
   }
 
@@ -54,6 +49,16 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
     final int totalCreatures = _creatures.length;
     final user = AuthService().currentUser;
     final userName = _getDisplayName(user);
+    final discoveries = appData.discoveries;
+    final filtering =
+        _selectedCategory != null || _searchController.text.trim().isNotEmpty;
+    final sections = filtering
+        ? {'Search Results': _filteredDiscoveries}
+        : {
+            'Based on Recent Searches': discoveries.recentSearches,
+            'Recent Uploads': discoveries.recentUploads,
+            'Recommended for You': discoveries.recommendations,
+          };
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -85,9 +90,13 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                 const SizedBox(height: 18),
                 _buildSpotlightSection(collectedCount, totalCreatures),
                 const SizedBox(height: 24),
-                _buildFeaturedSection(context),
-                const SizedBox(height: 24),
-                _buildRecentlyAddedSection(context),
+                if (sections.values.every((items) => items.isEmpty))
+                  _buildFeedPlaceholder(),
+                for (final section in sections.entries)
+                  if (section.value.isNotEmpty) ...[
+                    _buildCardSection(section.key, section.value),
+                    const SizedBox(height: 24),
+                  ],
                 const SizedBox(height: 20),
               ],
             ),
@@ -378,7 +387,12 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
             Expanded(
               child: TextField(
                 controller: _searchController,
-                onChanged: (_) => setState(() {}),
+                onChanged: (value) {
+                  setState(() {});
+                  appData.discoveries.recordSearch(value);
+                },
+                onSubmitted: (value) =>
+                    appData.discoveries.recordSearch(value, submitted: true),
                 style: GoogleFonts.nunito(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -1054,17 +1068,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
     );
   }
 
-  Widget _buildFeaturedSection(BuildContext context) {
-    // Gems with photos first, then the rest.
-    final gems =
-        ([..._filteredDiscoveries]..sort(
-              (a, b) => (b.hasCustomImage ? 1 : 0).compareTo(
-                a.hasCustomImage ? 1 : 0,
-              ),
-            ))
-            .take(4)
-            .toList();
-
+  Widget _buildCardSection(String heading, List<Discovery> gems) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1072,12 +1076,14 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Text(
-                'Featured Hidden Gems',
-                style: GoogleFonts.fredoka(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.darkBrown,
+              Flexible(
+                child: Text(
+                  heading,
+                  style: GoogleFonts.fredoka(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkBrown,
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
@@ -1099,71 +1105,6 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
               separatorBuilder: (_, _) => const SizedBox(width: 14),
               itemBuilder: (context, index) {
                 final gem = gems[index];
-                return _buildDiscoveryCard(context, gem);
-              },
-            ),
-          ),
-      ],
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // 7. Recently Added Discoveries
-  // ---------------------------------------------------------------------------
-  Widget _buildRecentlyAddedSection(BuildContext context) {
-    // The feed is already sorted newest first.
-    final recent = _filteredDiscoveries.take(4).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Recently Added',
-                style: GoogleFonts.fredoka(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.darkBrown,
-                ),
-              ),
-              GestureDetector(
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Showing all community discoveries'),
-                    ),
-                  );
-                },
-                child: Text(
-                  'View All',
-                  style: GoogleFonts.fredoka(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primaryTeal,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (recent.isEmpty)
-          _buildFeedPlaceholder()
-        else
-          SizedBox(
-            height: 232,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              itemCount: recent.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 14),
-              itemBuilder: (context, index) {
-                final gem = recent[index];
                 return _buildDiscoveryCard(context, gem);
               },
             ),
@@ -1252,6 +1193,14 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
 
   // Discovery Card component
   Widget _buildDiscoveryCard(BuildContext context, Discovery item) {
+    final placeholder = Center(
+      child: Icon(
+        item.category.icon,
+        color: item.category.borderColor,
+        size: 38,
+        semanticLabel: item.category.label,
+      ),
+    );
     return GestureDetector(
       onTap: () {
         _showDiscoveryDetailSheet(context, item);
@@ -1291,9 +1240,9 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                     ? Image.network(
                         item.imageUrl,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox.expand(),
+                        errorBuilder: (_, _, _) => placeholder,
                       )
-                    : const SizedBox.expand(),
+                    : placeholder,
               ),
             ),
 
