@@ -1,3 +1,7 @@
+import 'package:geolocator/geolocator.dart';
+
+import '../services/hunt_location.dart';
+
 import 'package:flutter/foundation.dart';
 
 import '../core/models/creature_model.dart';
@@ -7,9 +11,12 @@ import 'data_errors.dart';
 /// The signed-in user's Hunt collection, shared by the Map, Hunt, Home and
 /// Profile screens.
 class CollectionViewModel extends ChangeNotifier {
-  CollectionViewModel({CollectionService? service})
-    : _service = service ?? CollectionService();
+  CollectionViewModel({
+    CollectionService? service,
+    this.readPosition = HuntLocation.read,
+  }) : _service = service ?? CollectionService();
 
+  final Future<Position> Function() readPosition;
   final CollectionService _service;
 
   String? _userId;
@@ -26,7 +33,8 @@ class CollectionViewModel extends ChangeNotifier {
   DateTime? collectedAt(String creatureId) => _collected[creatureId];
 
   /// The full creature catalogue with this user's collected state applied.
-  List<CulturalCreature> get creatures => CulturalCreature.curatedGlobalCreatures
+  List<CulturalCreature> get creatures => CulturalCreature
+      .curatedGlobalCreatures
       .map(
         (c) => c.copyWith(
           isCollected: isCollected(c.id),
@@ -71,7 +79,16 @@ class CollectionViewModel extends ChangeNotifier {
     }
     if (isCollected(creature.id)) return true;
     try {
-      final at = await _service.collect(userId, creature.id);
+      final fix = await readPosition();
+      if (userId != _userId) return false;
+      if (HuntLocation.nearest(fix, isCollected)?.id != creature.id) {
+        _lastError =
+            'Enable precise GPS and move within 50 m of the Hunt location.';
+        notifyListeners();
+        return false;
+      }
+      final at = await _service.collect(userId, creature.id, fix);
+      if (userId != _userId) return false;
       _collected = {..._collected, creature.id: at};
       _lastError = null;
       notifyListeners();
