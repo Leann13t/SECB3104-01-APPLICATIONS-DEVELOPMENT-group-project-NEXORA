@@ -29,9 +29,12 @@ class _MainNavigationState extends State<MainNavigation> {
   Widget build(BuildContext context) {
     final screens = [
       HomeScreen(onNavigateTab: _onSelectTab, isNewUser: widget.isNewUser),
-      MapScreen(onNavigateTab: _onSelectTab),
-      UploadScreen(onSubmissionSuccess: () => _onSelectTab(4)),
-      HuntScreen(onNavigateTab: _onSelectTab),
+      MapScreen(active: _currentIndex == 1, onNavigateTab: _onSelectTab),
+      TickerMode(
+        enabled: _currentIndex == 2,
+        child: UploadScreen(onSubmissionSuccess: () => _onSelectTab(4)),
+      ),
+      HuntScreen(active: _currentIndex == 3, onNavigateTab: _onSelectTab),
       ProfileScreen(onNavigateTab: _onSelectTab),
     ];
 
