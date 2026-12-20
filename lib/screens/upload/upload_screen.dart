@@ -8,6 +8,8 @@ import '../../core/models/discovery_model.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/camera_capture_dialog.dart';
 import '../../viewmodels/app_data.dart';
+import '../../services/story_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 
 class UploadScreen extends StatefulWidget {
   final VoidCallback? onSubmissionSuccess;
@@ -211,57 +213,80 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
   }
 
   // ---------------------------------------------------------------------------
-  // Simulated AI Cultural Description Assistant
-  // ---------------------------------------------------------------------------
+  StoryDraft get _storyDraft => (
+    title: _titleController.text.trim(),
+    category: _selectedCategory.label,
+    description: _descriptionController.text.trim(),
+    significance: _significanceController.text.trim(),
+  );
+
   Future<void> _triggerAiAssistant() async {
-    setState(() => _isAiEnhancing = true);
-
-    await Future.delayed(const Duration(milliseconds: 1000));
-
-    if (!mounted) return;
-
-    String enhancedDesc;
-    String enhancedSignificance;
-
-    switch (_selectedCategory) {
-      case CulturalCategory.food:
-        enhancedDesc = 'A traditional Foochow culinary delicacy cooked in a smoking wok with hand-pulled rice noodle slurry, fresh river prawns, cuttlefish slices, and fragrant peppered broth.';
-        enhancedSignificance = 'Historically prepared during community festivals in Sibu, representing family unity and riverine Foochow heritage.';
-        break;
-      case CulturalCategory.heritage:
-        enhancedDesc = 'Historical wooden shophouses dating back to early 20th century trade along the Rajang River, showcasing traditional southeastern Chinese timber joinery.';
-        enhancedSignificance = 'Served as the economic and cultural center for early settlers, native river traders, and artisans in Sarawak.';
-        break;
-      case CulturalCategory.murals:
-        enhancedDesc = 'Vibrant community mural celebrating indigenous hornbill lore, native flora, and historic river trade wharf life painted by local Sarawakian artists.';
-        enhancedSignificance = 'Preserves urban folklore and raises youth awareness of regional multicultural heritage.';
-        break;
-      case CulturalCategory.crafts:
-        enhancedDesc = 'Authentic handwoven crafts made from wild rattan and swamp reed (bemban) utilizing indigenous Dayak and Orang Ulu weaving patterns.';
-        enhancedSignificance = 'Reflects multi-generational ancestral knowledge passed down through oral tradition and sustainable forest harvesting.';
-        break;
-      case CulturalCategory.other:
-        enhancedDesc = 'A unique cultural discovery representing local traditions, community activities, or cultural practices.';
-        enhancedSignificance = 'Highlights the diversity of cultural experiences and traditions within the community.';
-        break;
+    if (_isAiEnhancing || _isSubmitting) return;
+    if (!appData.discoveries.isSignedIn) {
+      _showMessage('Sign in to use the AI Story Assistant.');
+      return;
     }
-
-    setState(() {
-      _isAiEnhancing = false;
-      _aiEnhancedApplied = true;
-      _descriptionController.text = enhancedDesc;
-      _significanceController.text = enhancedSignificance;
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          '✨ AI Assistant added cultural context and historical significance notes.',
+    final draft = _storyDraft;
+    if (draft.description.isEmpty) {
+      _showMessage('Write a few words about the place first.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _isAiEnhancing = true);
+    try {
+      final story = await enhanceStory(draft);
+      if (!mounted || !appData.discoveries.isSignedIn) return;
+      if (!TickerMode.valuesOf(context).enabled ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      if (_storyDraft != draft) {
+        _showMessage('Your draft was kept. Tap the assistant again for a new suggestion.');
+        return;
+      }
+      final apply = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Review AI suggestion'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(story.description),
+              if (story.significance.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                const Text('Cultural significance', style: TextStyle(fontWeight: FontWeight.bold)),
+                Text(story.significance),
+              ],
+              const SizedBox(height: 16),
+              const Text('Check names and facts before sharing. You can still edit the text.'),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Keep original')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Use suggestion')),
+          ],
         ),
-        backgroundColor: AppColors.primary,
-        duration: Duration(seconds: 2),
-      ),
-    );
+      );
+      if (!mounted || apply != true || _storyDraft != draft) return;
+      setState(() {
+        _descriptionController.text = story.description;
+        _significanceController.text = story.significance;
+        _aiEnhancedApplied = true;
+      });
+    } on FunctionException catch (error) {
+      if (!mounted) return;
+      _showMessage(switch (error.status) {
+        401 => 'Sign in again to use the assistant.',
+        400 || 413 => 'Shorten your draft to 3,000 characters per field.',
+        429 => 'The assistant is busy. Try again later.',
+        _ => 'The assistant is unavailable. Your draft is unchanged.',
+      });
+    } catch (_) {
+      if (mounted) _showMessage('Could not get a suggestion. Your draft is unchanged.');
+    } finally {
+      if (mounted) setState(() => _isAiEnhancing = false);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1367,6 +1392,13 @@ Widget _buildCategorySelector() {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(14, 10, 14, 0),
+                child: Text(
+                  'The assistant sends your title, category, description and cultural notes to Gemini for editing.',
+                  style: TextStyle(fontSize: 12, color: AppColors.darkBrown),
+                ),
+              ),
               TextField(
                 controller: _descriptionController,
                 maxLines: 4,
@@ -1408,7 +1440,7 @@ Widget _buildCategorySelector() {
                       const Text('✨', style: TextStyle(fontSize: 11)),
                       const SizedBox(width: 4),
                       Text(
-                        'AI verified cultural context applied',
+                        'AI suggestion applied',
                         style: GoogleFonts.nunito(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -1485,7 +1517,7 @@ Widget _buildCategorySelector() {
   // ---------------------------------------------------------------------------
   Widget _buildSubmitButton() {
     return GestureDetector(
-      onTap: _isSubmitting ? null : _handleSubmit,
+      onTap: _isSubmitting || _isAiEnhancing ? null : _handleSubmit,
       child: Container(
         width: double.infinity,
         height: 52,
