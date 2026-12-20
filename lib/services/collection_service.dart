@@ -1,3 +1,4 @@
+import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Reads and writes the `user_collectibles` table (Hunt creatures a user has
@@ -26,17 +27,21 @@ class CollectionService {
 
   /// Saves a collected creature. Collecting the same creature twice is
   /// ignored by the database.
-  Future<DateTime> collect(String userId, String creatureId) async {
-    final now = DateTime.now();
-    await _client.from(_table).upsert(
-      {
-        'user_id': userId,
-        'collectible_id': creatureId,
-        'collected_at': now.toUtc().toIso8601String(),
+  Future<DateTime> collect(
+    String userId,
+    String creatureId,
+    Position fix,
+  ) async {
+    final at = await _client.rpc(
+      'collect_hunt_creature',
+      params: {
+        'p_creature': creatureId,
+        'p_lat': fix.latitude,
+        'p_lon': fix.longitude,
+        'p_accuracy': fix.accuracy,
+        'p_time': fix.timestamp.toUtc().toIso8601String(),
       },
-      onConflict: 'user_id,collectible_id',
-      ignoreDuplicates: true,
     );
-    return now;
+    return DateTime.parse(at as String);
   }
 }
