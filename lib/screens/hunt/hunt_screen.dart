@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'package:geolocator/geolocator.dart';
+import '../../services/hunt_location.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -8,7 +11,9 @@ import '../../viewmodels/app_data.dart';
 class HuntScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
 
-  const HuntScreen({super.key, this.onNavigateTab});
+  final bool active;
+
+  const HuntScreen({super.key, this.active = true, this.onNavigateTab});
 
   @override
   State<HuntScreen> createState() => _HuntScreenState();
@@ -17,6 +22,44 @@ class HuntScreen extends StatefulWidget {
 class _HuntScreenState extends State<HuntScreen> with AppDataListener {
   // 0: Collected, 1: Locked, 2: All
   int _activeFilterIndex = 0;
+  Position? _fix;
+  Timer? _timer;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _refreshHunt();
+  }
+
+  @override
+  void didUpdateWidget(HuntScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active == oldWidget.active) return;
+    _generation++;
+    _timer?.cancel();
+    _fix = null;
+    if (widget.active) _refreshHunt();
+  }
+
+  Future<void> _refreshHunt() async {
+    final generation = _generation;
+    Position? fix;
+    try {
+      fix = await HuntLocation.read();
+    } catch (_) {
+      // Keep the global catalogue available without GPS.
+    }
+    if (!mounted || generation != _generation) return;
+    setState(() => _fix = fix);
+    _timer = Timer(const Duration(seconds: 15), _refreshHunt);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -46,10 +89,8 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
     final totalCount = _creatures.length;
     final progressPercent = totalCount > 0 ? collectedCount / totalCount : 0.0;
 
-    // Featured legendary creature (Image 2: Lucky Maneki Cat)
-    final featuredCreature = _creatures.firstWhere(
-      (c) => c.rarity == CreatureRarity.legendary,
-      orElse: () => _creatures.first,
+    final featuredCreature = HuntLocation.preview(
+      _fix, appData.collection.isCollected,
     );
 
     return Scaffold(
@@ -85,7 +126,7 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
                 const SizedBox(height: 16),
 
                 // 4. Featured Legendary Banner Card (Image 2)
-                _buildFeaturedLegendaryCard(featuredCreature),
+                if (featuredCreature != null) _buildLocalHuntCard(featuredCreature),
 
                 const SizedBox(height: 18),
 
@@ -510,7 +551,7 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
   // 4. Featured Legendary Banner Card (matching Image 2)
   // Replaced emoji with empty image link slot ready for user's insert image!
   // ---------------------------------------------------------------------------
-  Widget _buildFeaturedLegendaryCard(CulturalCreature creature) {
+  Widget _buildLocalHuntCard(CulturalCreature creature) {
     return GestureDetector(
       onTap: () => _showCreatureDossier(creature),
       child: Container(
@@ -587,7 +628,7 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      'Legendary',
+                      '${creature.huntArea} - ${creature.rarity.label}',
                       style: GoogleFonts.fredoka(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -1149,7 +1190,7 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            creature.eligibleLocation,
+                            '${creature.eligibleLocation}\nOpen the map within 50 m to collect.',
                             style: GoogleFonts.nunito(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
