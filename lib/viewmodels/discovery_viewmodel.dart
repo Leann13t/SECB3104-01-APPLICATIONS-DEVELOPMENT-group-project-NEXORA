@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core/models/discovery_model.dart';
@@ -13,6 +16,90 @@ class DiscoveryViewModel extends ChangeNotifier {
   final DiscoveryService _service;
 
   String? _userId;
+  Timer? _searchTimer;
+  List<String> _recentIds = const [];
+
+  List<Discovery> get recentSearches {
+    final byId = {for (final place in _feed) place.id: place};
+    return _recentIds.map((id) => byId[id]).whereType<Discovery>().toList();
+  }
+
+  // Feed order is newest first. Keep each place in just one row.
+  List<Discovery> get recentUploads {
+    final shown = _recentIds.toSet();
+    return _feed
+        .where((d) => d.userId != null && !shown.contains(d.id))
+        .take(6)
+        .toList();
+  }
+
+  List<Discovery> get recommendations {
+    final history = recentSearches;
+    final shown = {..._recentIds, ...recentUploads.map((d) => d.id)};
+    final interests = {
+      ...history.map((d) => d.category),
+      ...saved.map((d) => d.category),
+      ..._feed.where(isOwnedByMe).take(5).map((d) => d.category),
+    };
+    final candidates = _feed.where((d) => !shown.contains(d.id)).toList();
+    // Retain feed order within each group.
+    return [
+      ...candidates.where((d) => interests.contains(d.category)),
+      ...candidates.where((d) => !interests.contains(d.category)),
+    ].take(8).toList();
+  }
+
+  // Keep place IDs on this device, never the search text.
+  void recordSearch(String text, {bool submitted = false}) {
+    _searchTimer?.cancel();
+    final query = text.trim().toLowerCase();
+    if (query.length < 2) return;
+
+    void remember() {
+      final matches = _feed.where((d) => d.matchesSearch(query)).take(4);
+      if (matches.isEmpty) return;
+      _recentIds = {
+        ...matches.map((d) => d.id),
+        ..._recentIds,
+      }.take(8).toList();
+      final user = _userId;
+      if (user != null) unawaited(_saveHistory(user, _recentIds));
+      notifyListeners();
+    }
+
+    if (submitted) {
+      remember();
+    } else {
+      _searchTimer = Timer(const Duration(milliseconds: 700), remember);
+    }
+  }
+
+  Future<void> _saveHistory(String user, List<String> ids) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('recentPlaces.$user', ids);
+    } catch (e) {
+      debugPrint('Could not save recent places: $e');
+    }
+  }
+
+  Future<void> _restoreHistory(String user) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_userId == user && _recentIds.isEmpty) {
+        _recentIds = prefs.getStringList('recentPlaces.$user') ?? const [];
+      }
+    } catch (e) {
+      debugPrint('Could not load recent places: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    super.dispose();
+  }
+
   List<Discovery> _feed = const [];
   List<Discovery> _mine = const [];
   Set<String> _savedIds = {};
@@ -34,7 +121,9 @@ class DiscoveryViewModel extends ChangeNotifier {
 
   /// Bookmarked discoveries that are still visible to the user.
   List<Discovery> get saved {
-    final all = {for (final d in [..._feed, ..._mine]) d.id: d};
+    final all = {
+      for (final d in [..._feed, ..._mine]) d.id: d,
+    };
     return _savedIds.map((id) => all[id]).whereType<Discovery>().toList();
   }
 
@@ -65,6 +154,11 @@ class DiscoveryViewModel extends ChangeNotifier {
 
   /// Loads the feed, plus the user's own posts and bookmarks when signed in.
   Future<void> load({String? userId}) async {
+    final changedUser = userId != _userId;
+    if (changedUser) {
+      _searchTimer?.cancel();
+      _recentIds = const [];
+    }
     _userId = userId;
     _isLoading = true;
     _loadError = null;
@@ -74,6 +168,7 @@ class DiscoveryViewModel extends ChangeNotifier {
         _service.fetchApproved(),
         if (userId != null) _service.fetchByUser(userId),
         if (userId != null) _service.fetchSavedIds(userId),
+        if (changedUser && userId != null) _restoreHistory(userId),
       ]);
       _feed = results[0] as List<Discovery>;
       _mine = userId != null ? results[1] as List<Discovery> : const [];
@@ -92,6 +187,8 @@ class DiscoveryViewModel extends ChangeNotifier {
 
   /// Forgets the user's own data (after logout).
   void clearUser() {
+    _searchTimer?.cancel();
+    _recentIds = const [];
     _userId = null;
     _mine = const [];
     _savedIds = {};
@@ -224,7 +321,9 @@ class DiscoveryViewModel extends ChangeNotifier {
       await _service.renameContributor(userId, username);
       _mine = _mine.map((d) => d.copyWith(contributor: username)).toList();
       _feed = _feed
-          .map((d) => d.isOwnedBy(userId) ? d.copyWith(contributor: username) : d)
+          .map(
+            (d) => d.isOwnedBy(userId) ? d.copyWith(contributor: username) : d,
+          )
           .toList();
       notifyListeners();
     } catch (e) {
