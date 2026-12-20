@@ -27,6 +27,12 @@ enum CreatureRarity {
 }
 
 class CulturalCreature {
+  String get huntArea => switch (id) {
+    'c_johor' => 'Johor',
+    'c_taiyaki' || 'c_maneki' => 'Tokyo',
+    _ => country,
+  };
+
   final String id;
   final String name;
   final String title;
@@ -154,7 +160,7 @@ class CulturalCreature {
       title: 'Sweet Sea Spirit',
       country: 'Japan',
       culturalOrigin: 'Edo Tokyo Street Confections',
-      eligibleLocation: 'Tsukiji Market & Asakusa, Tokyo',
+      eligibleLocation: 'Tsukiji Market, Tokyo',
       latitude: 35.6655,
       longitude: 139.7708,
       rarity: CreatureRarity.rare,
@@ -307,6 +313,19 @@ class CulturalCreature {
       isCollected: false,
       lore:
           'Laminated with French churned butter and baked to a golden crescent curve, this joyful spirit celebrates café morning culture and cobblestone strolls.',
+    ),
+    const CulturalCreature(
+      id: 'c_johor',
+      name: 'Johor Tiger',
+      title: 'Guardian of Bukit Timbalan',
+      country: 'Malaysia',
+      culturalOrigin: 'Johor Bahru heritage',
+      eligibleLocation: 'Sultan Ibrahim Building, Johor Bahru',
+      latitude: 1.4586,
+      longitude: 103.7618,
+      rarity: CreatureRarity.rare,
+      lore: 'From Bukit Timbalan, this striped guardian watches over the '
+          'streets of Johor Bahru. Look for the tower of the Sultan Ibrahim Building.',
     ),
   ];
 }
