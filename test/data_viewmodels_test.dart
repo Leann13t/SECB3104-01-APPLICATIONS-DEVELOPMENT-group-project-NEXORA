@@ -1,3 +1,4 @@
+import 'package:geolocator/geolocator.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -5,6 +6,7 @@ import 'package:nexora/core/models/creature_model.dart';
 import 'package:nexora/core/models/discovery_model.dart';
 import 'package:nexora/core/models/progress_model.dart';
 import 'package:nexora/services/storage_service.dart';
+import 'package:nexora/services/hunt_location.dart';
 import 'package:nexora/viewmodels/collection_viewmodel.dart';
 import 'package:nexora/viewmodels/discovery_viewmodel.dart';
 
@@ -21,7 +23,42 @@ Discovery draft({String title = 'Kampua Stall'}) => Discovery(
   contributor: 'explorer',
 );
 
+Position huntFix({
+  double? lat,
+  double? lng,
+  double offset = 0,
+  double accuracy = 5,
+  int age = 0,
+  bool mocked = false,
+  int index = 0,
+}) {
+  final site = CulturalCreature.curatedGlobalCreatures[index];
+  return Position(
+    latitude: lat ?? site.latitude + offset,
+    longitude: lng ?? site.longitude,
+    timestamp: DateTime.now().subtract(Duration(seconds: age)),
+    accuracy: accuracy,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: 0,
+    speedAccuracy: 0,
+    isMocked: mocked,
+  );
+}
+
 void main() {
+  test('live position selects a local hunt without unlocking remote collection', () {
+    final johor = huntFix(lat: 1.5671, lng: 103.6353);
+    final tokyo = huntFix(lat: 35.68, lng: 139.76);
+    expect(HuntLocation.preview(johor, (_) => false)?.huntArea, 'Johor');
+    expect(HuntLocation.nearest(johor, (_) => false), isNull);
+    expect(HuntLocation.preview(tokyo, (_) => false)?.huntArea, 'Tokyo');
+    expect(HuntLocation.preview(johor, (id) => id == 'c_johor'), isNull);
+    expect(HuntLocation.preview(huntFix(lat: 0, lng: 0), (_) => false), isNull);
+    expect(HuntLocation.preview(null, (_) => false), isNull);
+  });
   group('DiscoveryViewModel', () {
     late FakeDiscoveryService service;
     late DiscoveryViewModel vm;
@@ -56,62 +93,73 @@ void main() {
       expect(vm.photoRemoved, isFalse);
     });
 
-    test('an unrelated photo is removed but the place is still shared', () async {
-      service.reviewer = (d) => d.copyWith(
-        isApproved: true,
-        imageUrl: '',
-        reviewNote: 'The photo shows a cat, not this market.',
-      );
-      await vm.load(userId: 'u1');
-      final created = (await vm.create(draft(), photo: Uint8List(3)))!;
+    test(
+      'an unrelated photo is removed but the place is still shared',
+      () async {
+        service.reviewer = (d) => d.copyWith(
+          isApproved: true,
+          imageUrl: '',
+          reviewNote: 'The photo shows a cat, not this market.',
+        );
+        await vm.load(userId: 'u1');
+        final created = (await vm.create(draft(), photo: Uint8List(3)))!;
 
-      expect(vm.photoRemoved, isTrue);
-      expect(created.isApproved, isTrue);
-      expect(created.hasCustomImage, isFalse);
-      expect(created.reviewNote, contains('cat'));
-      expect(vm.feed.any((d) => d.id == created.id), isTrue);
+        expect(vm.photoRemoved, isTrue);
+        expect(created.isApproved, isTrue);
+        expect(created.hasCustomImage, isFalse);
+        expect(created.reviewNote, contains('cat'));
+        expect(vm.feed.any((d) => d.id == created.id), isTrue);
 
-      // The next review starts with a clean flag.
-      service.reviewer = (d) => d.copyWith(isApproved: true);
-      await vm.create(draft(), photo: Uint8List(3));
-      expect(vm.photoRemoved, isFalse);
-    });
+        // The next review starts with a clean flag.
+        service.reviewer = (d) => d.copyWith(isApproved: true);
+        await vm.create(draft(), photo: Uint8List(3));
+        expect(vm.photoRemoved, isFalse);
+      },
+    );
 
-    test('a post rejected by the AI stays out of the feed with a reason', () async {
-      service.reviewer = (d) =>
-          d.copyWith(isRejected: true, reviewNote: 'This is a selfie.');
-      await vm.load(userId: 'u1');
-      final before = vm.feed.length;
-      final created = (await vm.create(draft()))!;
+    test(
+      'a post rejected by the AI stays out of the feed with a reason',
+      () async {
+        service.reviewer = (d) =>
+            d.copyWith(isRejected: true, reviewNote: 'This is a selfie.');
+        await vm.load(userId: 'u1');
+        final before = vm.feed.length;
+        final created = (await vm.create(draft()))!;
 
-      expect(created.isRejected, isTrue);
-      expect(created.isPending, isFalse);
-      expect(created.reviewNote, 'This is a selfie.');
-      expect(vm.mine.first.isRejected, isTrue);
-      expect(vm.feed.length, before);
-    });
+        expect(created.isRejected, isTrue);
+        expect(created.isPending, isFalse);
+        expect(created.reviewNote, 'This is a selfie.');
+        expect(vm.mine.first.isRejected, isTrue);
+        expect(vm.feed.length, before);
+      },
+    );
 
-    test('if the AI review fails the post is saved and stays in review', () async {
-      service.reviewer = (_) => throw Exception('function down');
-      await vm.load(userId: 'u1');
-      final created = await vm.create(draft());
+    test(
+      'if the AI review fails the post is saved and stays in review',
+      () async {
+        service.reviewer = (_) => throw Exception('function down');
+        await vm.load(userId: 'u1');
+        final created = await vm.create(draft());
 
-      expect(created, isNotNull);
-      expect(created!.isPending, isTrue);
-      expect(vm.lastError, isNull);
-      expect(vm.reviewError, contains('AI review could not run'));
-      expect(vm.mine.first.id, created.id);
+        expect(created, isNotNull);
+        expect(created!.isPending, isTrue);
+        expect(vm.lastError, isNull);
+        expect(vm.reviewError, contains('AI review could not run'));
+        expect(vm.mine.first.id, created.id);
 
-      // Retrying once the review works approves it.
-      service.reviewer = (d) => d.copyWith(isApproved: true);
-      final retried = await vm.review(created);
-      expect(retried.isApproved, isTrue);
-      expect(vm.reviewError, isNull);
-      expect(vm.feed.any((d) => d.id == created.id), isTrue);
-    });
+        // Retrying once the review works approves it.
+        service.reviewer = (d) => d.copyWith(isApproved: true);
+        final retried = await vm.review(created);
+        expect(retried.isApproved, isTrue);
+        expect(vm.reviewError, isNull);
+        expect(vm.feed.any((d) => d.id == created.id), isTrue);
+      },
+    );
 
     test('a user only loads their own posts', () async {
-      service.rows.add(draft(title: 'Other user').copyWith(id: 'x', userId: 'u2'));
+      service.rows.add(
+        draft(title: 'Other user').copyWith(id: 'x', userId: 'u2'),
+      );
       await vm.load(userId: 'u1');
       expect(vm.mine.where((d) => d.userId == 'u2'), isEmpty);
     });
@@ -180,7 +228,44 @@ void main() {
     });
   });
 
+  test(
+    'Hunt matches the local site within 50 m and excludes collected sites',
+    () {
+      final site = CulturalCreature.curatedGlobalCreatures[8];
+      expect(
+        HuntLocation.nearest(
+          huntFix(index: 8, offset: .00044),
+          (_) => false,
+        )?.id,
+        site.id,
+      );
+      expect(
+        HuntLocation.nearest(huntFix(index: 8), (id) => id == site.id),
+        isNull,
+      );
+    },
+  );
+  test('Hunt rejects distant, stale, imprecise or mocked positions', () {
+    for (final fix in [
+      huntFix(offset: .00046),
+      huntFix(age: 31),
+      huntFix(accuracy: 51),
+      huntFix(mocked: true),
+    ]) {
+      expect(HuntLocation.nearest(fix, (_) => false), isNull);
+    }
+  });
   group('CollectionViewModel', () {
+    test('leaving the site before collection prevents saving', () async {
+      final service = FakeCollectionService();
+      final vm = CollectionViewModel(
+        service: service,
+        readPosition: () async => huntFix(offset: .001),
+      );
+      await vm.load(userId: 'u1');
+      expect(await vm.collect(vm.creatures.first), isFalse);
+      expect(service.collected, isEmpty);
+    });
     test('new users start with nothing collected', () async {
       final vm = CollectionViewModel(service: FakeCollectionService());
       await vm.load(userId: 'u1');
@@ -190,7 +275,10 @@ void main() {
 
     test('collect saves and marks the creature collected', () async {
       final service = FakeCollectionService();
-      final vm = CollectionViewModel(service: service);
+      final vm = CollectionViewModel(
+        service: service,
+        readPosition: () async => huntFix(),
+      );
       await vm.load(userId: 'u1');
       final creature = CulturalCreature.curatedGlobalCreatures.first;
 
@@ -215,8 +303,8 @@ void main() {
   });
 
   group('ExplorerProgress', () {
-    Discovery post(CulturalCategory c, {bool approved = true}) => draft()
-        .copyWith(category: c, isApproved: approved);
+    Discovery post(CulturalCategory c, {bool approved = true}) =>
+        draft().copyWith(category: c, isApproved: approved);
 
     test('only approved posts and creatures earn XP', () {
       final p = ExplorerProgress(
@@ -271,7 +359,9 @@ void main() {
       ),
       'u1/123.jpg',
     );
-    expect(StorageService.pathFromPublicUrl('avatars', 'https://other/x.jpg'),
-        isNull);
+    expect(
+      StorageService.pathFromPublicUrl('avatars', 'https://other/x.jpg'),
+      isNull,
+    );
   });
 }
