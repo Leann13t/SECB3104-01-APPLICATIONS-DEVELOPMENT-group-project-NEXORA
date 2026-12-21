@@ -19,7 +19,6 @@ import '../../viewmodels/app_data.dart';
 import '../../services/hunt_location.dart';
 import '../../services/report_service.dart';
 
-
 class MapScreen extends StatefulWidget {
   final bool active;
   final Discovery? initialSelectedDiscovery;
@@ -36,7 +35,8 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBindingObserver {
+class _MapScreenState extends State<MapScreen>
+    with AppDataListener, WidgetsBindingObserver {
   final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
 
@@ -68,11 +68,12 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
   bool _foreground = true;
   bool _collecting = false;
 
-  CulturalCreature? get _nearbyCreature => !_hasLiveLocation ? null : HuntLocation.preview(
-    _huntFix, appData.collection.isCollected,
-  );
+  CulturalCreature? get _nearbyCreature => !_hasLiveLocation
+      ? null
+      : HuntLocation.preview(_huntFix, appData.collection.isCollected);
   bool _canCollect(CulturalCreature creature) =>
-      HuntLocation.nearest(_huntFix, appData.collection.isCollected)?.id == creature.id;
+      HuntLocation.nearest(_huntFix, appData.collection.isCollected)?.id ==
+      creature.id;
 
   bool get _isNearHuntLocation => _nearbyCreature != null;
 
@@ -88,7 +89,8 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
     super.initState();
     // Show a preview card on open only when navigated with an explicit discovery.
     _selectedDiscovery = widget.initialSelectedDiscovery;
-    if (_selectedDiscovery != null && _hasValidCoordinates(_selectedDiscovery!)) {
+    if (_selectedDiscovery != null &&
+        _hasValidCoordinates(_selectedDiscovery!)) {
       _hasCenteredOnInitialGps = true;
     }
 
@@ -354,7 +356,8 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
             cacheWidth: 120,
             fit: BoxFit.cover,
             semanticLabel: discovery.title,
-            errorBuilder: (_, _, _) => const Icon(Icons.place, color: Colors.white),
+            errorBuilder: (_, _, _) =>
+                const Icon(Icons.place, color: Colors.white),
           ),
         ),
       ),
@@ -371,7 +374,8 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
     final padding = MediaQuery.paddingOf(context);
     final topSafeLimit = padding.top + 165.0;
     final bottomSafeLimit =
-        size.height - (74.0 + (padding.bottom > 8.0 ? padding.bottom : 8.0) + 215.0);
+        size.height -
+        (74.0 + (padding.bottom > 8.0 ? padding.bottom : 8.0) + 215.0);
 
     final isObscuredHorizontally =
         markerOffset.dx < 24.0 || markerOffset.dx > size.width - 24.0;
@@ -483,7 +487,10 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
   // Cultural Hunt Proximity Encounter (matching Image 3)
   // (Zero emojis, empty image link slot ready for user's insert image)
   // ---------------------------------------------------------------------------
-  Future<void> _collectCreature(BuildContext dialog, CulturalCreature creature) async {
+  Future<void> _collectCreature(
+    BuildContext dialog,
+    CulturalCreature creature,
+  ) async {
     if (_collecting) return;
     _collecting = true;
     final collection = appData.collection;
@@ -588,7 +595,9 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          reached ? 'Treasure Found!' : '${creature.huntArea} Hunt',
+                          reached
+                              ? 'Treasure Found!'
+                              : '${creature.huntArea} Hunt',
                           style: GoogleFonts.fredoka(
                             fontSize: 19,
                             fontWeight: FontWeight.w700,
@@ -774,7 +783,9 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
                   ),
                 ),
                 child: Text(
-                  creature.huntArea == creature.country ? creature.country : '${creature.huntArea}, ${creature.country}',
+                  creature.huntArea == creature.country
+                      ? creature.country
+                      : '${creature.huntArea}, ${creature.country}',
                   style: GoogleFonts.fredoka(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -811,7 +822,9 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          reached ? 'Within 50 m of ${creature.eligibleLocation}' : 'Get within 50 m of ${creature.eligibleLocation} to collect.',
+                          reached
+                              ? 'Within 50 m of ${creature.eligibleLocation}'
+                              : 'Get within 50 m of ${creature.eligibleLocation} to collect.',
                           style: GoogleFonts.fredoka(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -859,7 +872,8 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
                             Navigator.pop(ctx);
                             if (_mapReady) {
                               _mapController.move(
-                                LatLng(creature.latitude, creature.longitude), 17,
+                                LatLng(creature.latitude, creature.longitude),
+                                17,
                               );
                             }
                           }
@@ -1068,9 +1082,7 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
                         constraints: BoxConstraints(
                           maxWidth: isWideScreen ? 480 : double.infinity,
                         ),
-                        child: _buildSelectedDiscoveryCard(
-                          _selectedDiscovery!,
-                        ),
+                        child: _buildSelectedDiscoveryCard(_selectedDiscovery!),
                       ),
                     ),
                   ),
@@ -1099,14 +1111,20 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
     if (event is PointerScaleEvent && event.scale > 0) {
       GestureBinding.instance.pointerSignalResolver.register(event, (_) {
         final camera = _mapController.camera;
-        final zoom = (camera.zoom + math.log(event.scale) / math.ln2)
-            .clamp(_minMapZoom, _maxMapZoom);
+        final zoom = (camera.zoom + math.log(event.scale) / math.ln2).clamp(
+          _minMapZoom,
+          _maxMapZoom,
+        );
         _hasUserInteractedWithMap = true;
-        _mapController.move(camera.focusedZoomCenter(event.localPosition, zoom), zoom);
+        _mapController.move(
+          camera.focusedZoomCenter(event.localPosition, zoom),
+          zoom,
+        );
       });
       return;
     }
-    if (event is! PointerScrollEvent || HardwareKeyboard.instance.isControlPressed) {
+    if (event is! PointerScrollEvent ||
+        HardwareKeyboard.instance.isControlPressed) {
       return;
     }
     // Keep vertical wheel zoom in hover mode, but pan on horizontal swipes.
@@ -1140,7 +1158,8 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
           minZoom: _minMapZoom,
           maxZoom: _maxMapZoom,
           interactionOptions: const InteractionOptions(
-            flags: InteractiveFlag.drag |
+            flags:
+                InteractiveFlag.drag |
                 InteractiveFlag.flingAnimation |
                 InteractiveFlag.pinchMove |
                 InteractiveFlag.pinchZoom |
@@ -1610,7 +1629,9 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              _canCollect(creature) ? '${creature.huntArea} hunt reached!' : 'Nearby hunt: ${creature.huntArea}',
+              _canCollect(creature)
+                  ? '${creature.huntArea} hunt reached!'
+                  : 'Nearby hunt: ${creature.huntArea}',
               style: GoogleFonts.fredoka(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -1649,14 +1670,19 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (!_usePrototypeMap && (kIsWeb || Theme.of(context).platform == TargetPlatform.windows))
+        if (!_usePrototypeMap &&
+            (kIsWeb || Theme.of(context).platform == TargetPlatform.windows))
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: IconButton.filled(
               key: const Key('hover_pan'),
-              tooltip: _hoverPan ? 'Pause hover panning' : 'Enable hover panning',
+              tooltip: _hoverPan
+                  ? 'Pause hover panning'
+                  : 'Enable hover panning',
               style: IconButton.styleFrom(
-                backgroundColor: _hoverPan ? AppColors.primaryTeal : Colors.white,
+                backgroundColor: _hoverPan
+                    ? AppColors.primaryTeal
+                    : Colors.white,
                 foregroundColor: _hoverPan ? Colors.white : AppColors.darkBrown,
                 side: const BorderSide(color: AppColors.darkBrown, width: 1.8),
               ),
@@ -1746,6 +1772,44 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
   // Perfectly fits the scale and position right above bottom navigation!
   // Replaced emoji with empty image link slot ready for user image insert!
   // ---------------------------------------------------------------------------
+  /// "1.2 km away" from the explorer's live GPS position, or null until a
+  /// real location fix is available (the default map centre is not used).
+  String? _distanceLabel(Discovery discovery) {
+    if (!_hasLiveLocation) return null;
+    final meters = discovery.distanceFrom(
+      _liveLocation.latitude,
+      _liveLocation.longitude,
+    );
+    return meters == null ? null : '${Discovery.formatDistance(meters)} away';
+  }
+
+  Widget _buildDistanceBadge(String label) {
+    return Container(
+      margin: const EdgeInsets.only(left: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8F6F4),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.primary),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.near_me_rounded, size: 11, color: AppColors.primary),
+          const SizedBox(width: 3),
+          Text(
+            label,
+            style: GoogleFonts.nunito(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              color: AppColors.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSelectedDiscoveryCard(Discovery discovery) {
     final isBookmarked = appData.discoveries.isSaved(discovery.id);
 
@@ -1936,6 +2000,8 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
                             ),
                           ),
                         ),
+                        if (_distanceLabel(discovery) case final distance?)
+                          _buildDistanceBadge(distance),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -2083,193 +2149,191 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
     );
   }
 
-Future<void> _showReportDiscoveryDialog(Discovery discovery) async {
-  final detailsController = TextEditingController();
-  String? selectedReason;
-  bool isSubmitting = false;
+  Future<void> _showReportDiscoveryDialog(Discovery discovery) async {
+    final detailsController = TextEditingController();
+    String? selectedReason;
+    bool isSubmitting = false;
 
-  try {
-    await showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: const Color(0xFFFFF9F0),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(22),
-                side: const BorderSide(
-                  color: Color(0xFF5A4D47),
-                  width: 1.5,
+    try {
+      await showDialog(
+        context: context,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              return AlertDialog(
+                backgroundColor: const Color(0xFFFFF9F0),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  side: const BorderSide(color: Color(0xFF5A4D47), width: 1.5),
                 ),
-              ),
-              title: Text(
-                'Report Discovery',
-                style: GoogleFonts.fredoka(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.darkBrown,
-                ),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      discovery.title,
-                      style: GoogleFonts.nunito(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Why are you reporting this discovery?',
-                      style: GoogleFonts.nunito(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedReason,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        hintText: 'Select a reason',
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      items: ReportService.reportReasons.map((reason) {
-                        return DropdownMenuItem<String>(
-                          value: reason,
-                          child: Text(
-                            reason,
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: isSubmitting
-                          ? null
-                          : (value) {
-                              setDialogState(() {
-                                selectedReason = value;
-                              });
-                            },
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Additional details (optional)',
-                      style: GoogleFonts.nunito(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: detailsController,
-                      maxLines: 3,
-                      maxLength: 500,
-                      decoration: InputDecoration(
-                        hintText: 'Tell us more about the problem...',
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSubmitting
-                      ? null
-                      : () => Navigator.pop(dialogContext),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
+                title: Text(
+                  'Report Discovery',
+                  style: GoogleFonts.fredoka(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkBrown,
                   ),
-                  onPressed: isSubmitting
-                      ? null
-                      : () async {
-                          if (selectedReason == null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Please select a report reason.'),
-                              ),
-                            );
-                            return;
-                          }
-
-                          setDialogState(() => isSubmitting = true);
-
-                          try {
-                            await ReportService().submitReport(
-                              discoveryId: discovery.id,
-                              reason: selectedReason!,
-                              details: detailsController.text,
-                            );
-
-                            if (!dialogContext.mounted) return;
-
-                            Navigator.pop(dialogContext);
-
-                            if (mounted) {
-                              ScaffoldMessenger.of(this.context).showSnackBar(
+                ),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        discovery.title,
+                        style: GoogleFonts.nunito(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Why are you reporting this discovery?',
+                        style: GoogleFonts.nunito(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedReason,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          hintText: 'Select a reason',
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        items: ReportService.reportReasons.map((reason) {
+                          return DropdownMenuItem<String>(
+                            value: reason,
+                            child: Text(
+                              reason,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: isSubmitting
+                            ? null
+                            : (value) {
+                                setDialogState(() {
+                                  selectedReason = value;
+                                });
+                              },
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Additional details (optional)',
+                        style: GoogleFonts.nunito(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: detailsController,
+                        maxLines: 3,
+                        maxLength: 500,
+                        decoration: InputDecoration(
+                          hintText: 'Tell us more about the problem...',
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: isSubmitting
+                        ? null
+                        : () => Navigator.pop(dialogContext),
+                    child: const Text('Cancel'),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: isSubmitting
+                        ? null
+                        : () async {
+                            if (selectedReason == null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
                                   content: Text(
-                                    'Report submitted successfully. Thank you!',
+                                    'Please select a report reason.',
                                   ),
-                                  backgroundColor: AppColors.primary,
                                 ),
                               );
+                              return;
                             }
-                          } catch (e) {
-                            if (!dialogContext.mounted) return;
 
-                            final errorText = e.toString();
-                            final message = errorText.contains('23505') ||
-                                    errorText.toLowerCase().contains('duplicate')
-                                ? 'You have already reported this discovery.'
-                                : errorText.replaceFirst('Exception: ', '');
+                            setDialogState(() => isSubmitting = true);
 
-                            if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(message),
-                                backgroundColor: AppColors.coral,
-                              ),
-                            );
+                            try {
+                              await ReportService().submitReport(
+                                discoveryId: discovery.id,
+                                reason: selectedReason!,
+                                details: detailsController.text,
+                              );
 
-                            setDialogState(() => isSubmitting = false);
-                          }
-                        },
-                  child: isSubmitting
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text('Submit Report'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  } finally {
-    detailsController.dispose();
+                              if (!dialogContext.mounted) return;
+
+                              Navigator.pop(dialogContext);
+
+                              if (mounted) {
+                                ScaffoldMessenger.of(this.context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Report submitted successfully. Thank you!',
+                                    ),
+                                    backgroundColor: AppColors.primary,
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (!dialogContext.mounted) return;
+
+                              final errorText = e.toString();
+                              final message =
+                                  errorText.contains('23505') ||
+                                      errorText.toLowerCase().contains(
+                                        'duplicate',
+                                      )
+                                  ? 'You have already reported this discovery.'
+                                  : errorText.replaceFirst('Exception: ', '');
+
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(message),
+                                  backgroundColor: AppColors.coral,
+                                ),
+                              );
+
+                              setDialogState(() => isSubmitting = false);
+                            }
+                          },
+                    child: isSubmitting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text('Submit Report'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      detailsController.dispose();
+    }
   }
-}
 
   // ---------------------------------------------------------------------------
   // Discovery Details Modal Bottom Sheet
@@ -2540,21 +2604,24 @@ Future<void> _showReportDiscoveryDialog(Discovery discovery) async {
                             size: 18,
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            'GPS: ${discovery.latitude?.toStringAsFixed(4)}, ${discovery.longitude?.toStringAsFixed(4)}',
-                            style: GoogleFonts.fredoka(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.primary,
+                          Expanded(
+                            child: Text(
+                              'GPS: ${discovery.latitude?.toStringAsFixed(4)}, ${discovery.longitude?.toStringAsFixed(4)}',
+                              style: GoogleFonts.fredoka(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.primary,
+                              ),
                             ),
                           ),
+                          if (_distanceLabel(discovery) case final distance?)
+                            _buildDistanceBadge(distance),
                         ],
                       ),
                     ),
                     const SizedBox(height: 24),
                   ],
                 ),
-   
               ),
             ),
 
@@ -2565,8 +2632,7 @@ Future<void> _showReportDiscoveryDialog(Discovery discovery) async {
                 width: double.infinity,
                 height: 46,
                 child: OutlinedButton.icon(
-                  onPressed: () =>
-                      _showReportDiscoveryDialog(discovery),
+                  onPressed: () => _showReportDiscoveryDialog(discovery),
                   icon: const Icon(
                     Icons.flag_rounded,
                     color: Color(0xFFE06B5A),

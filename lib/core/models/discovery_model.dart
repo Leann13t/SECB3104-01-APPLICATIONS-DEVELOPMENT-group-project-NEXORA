@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 enum CulturalCategory {
@@ -63,7 +65,7 @@ enum CulturalCategory {
       case CulturalCategory.crafts:
         return const Color(0xFFE2B248);
       case CulturalCategory.other:
-       return const Color(0xFFD9B36C);
+        return const Color(0xFFD9B36C);
     }
   }
 
@@ -138,6 +140,31 @@ class Discovery {
   bool get hasCustomImage => imageUrl.trim().isNotEmpty;
 
   bool isOwnedBy(String? uid) => uid != null && userId == uid;
+
+  /// Straight-line (great-circle) distance in metres from the given point to
+  /// this place, or null if the place has no GPS pin.
+  double? distanceFrom(double fromLatitude, double fromLongitude) {
+    final lat = latitude;
+    final lng = longitude;
+    if (lat == null || lng == null) return null;
+    const earthRadius = 6371000.0;
+    double rad(double degrees) => degrees * math.pi / 180;
+    final dLat = rad(lat - fromLatitude);
+    final dLng = rad(lng - fromLongitude);
+    final a =
+        math.pow(math.sin(dLat / 2), 2) +
+        math.cos(rad(fromLatitude)) *
+            math.cos(rad(lat)) *
+            math.pow(math.sin(dLng / 2), 2);
+    return 2 * earthRadius * math.asin(math.sqrt(a));
+  }
+
+  /// "350 m", "1.2 km" or "18 km", for distance badges.
+  static String formatDistance(double meters) {
+    if (meters < 1000) return '${(meters / 10).round() * 10} m';
+    final km = meters / 1000;
+    return km < 10 ? '${km.toStringAsFixed(1)} km' : '${km.round()} km';
+  }
 
   Discovery copyWith({
     String? id,
@@ -219,8 +246,7 @@ class Discovery {
       'longitude': longitude,
       'image_url': imageUrl.isEmpty ? null : imageUrl,
       'contributor': contributor,
-      'cultural_significance':
-          (culturalSignificance?.trim().isEmpty ?? true)
+      'cultural_significance': (culturalSignificance?.trim().isEmpty ?? true)
           ? null
           : culturalSignificance,
     };
