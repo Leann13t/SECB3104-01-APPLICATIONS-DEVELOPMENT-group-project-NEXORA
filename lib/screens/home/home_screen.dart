@@ -1193,13 +1193,23 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
 
   // Discovery Card component
   Widget _buildDiscoveryCard(BuildContext context, Discovery item) {
+    final categoryImagePath = _categoryImagePath(item.category);
     final placeholder = Center(
-      child: Icon(
-        item.category.icon,
-        color: item.category.borderColor,
-        size: 38,
-        semanticLabel: item.category.label,
-      ),
+      child: categoryImagePath == null
+          ? Icon(
+              item.category.icon,
+              color: item.category.borderColor,
+              size: 38,
+              semanticLabel: item.category.label,
+            )
+          : Padding(
+              padding: const EdgeInsets.all(22),
+              child: Image.asset(
+                categoryImagePath,
+                fit: BoxFit.contain,
+                semanticLabel: item.category.label,
+              ),
+            ),
     );
     return GestureDetector(
       onTap: () {
