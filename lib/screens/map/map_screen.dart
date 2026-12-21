@@ -17,6 +17,8 @@ import '../../core/models/discovery_model.dart';
 import '../../core/theme/app_colors.dart';
 import '../../viewmodels/app_data.dart';
 import '../../services/hunt_location.dart';
+import '../../services/report_service.dart';
+
 
 class MapScreen extends StatefulWidget {
   final bool active;
@@ -2081,6 +2083,194 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
     );
   }
 
+Future<void> _showReportDiscoveryDialog(Discovery discovery) async {
+  final detailsController = TextEditingController();
+  String? selectedReason;
+  bool isSubmitting = false;
+
+  try {
+    await showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: const Color(0xFFFFF9F0),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(22),
+                side: const BorderSide(
+                  color: Color(0xFF5A4D47),
+                  width: 1.5,
+                ),
+              ),
+              title: Text(
+                'Report Discovery',
+                style: GoogleFonts.fredoka(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.darkBrown,
+                ),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      discovery.title,
+                      style: GoogleFonts.nunito(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Why are you reporting this discovery?',
+                      style: GoogleFonts.nunito(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedReason,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        hintText: 'Select a reason',
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      items: ReportService.reportReasons.map((reason) {
+                        return DropdownMenuItem<String>(
+                          value: reason,
+                          child: Text(
+                            reason,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: isSubmitting
+                          ? null
+                          : (value) {
+                              setDialogState(() {
+                                selectedReason = value;
+                              });
+                            },
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Additional details (optional)',
+                      style: GoogleFonts.nunito(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: detailsController,
+                      maxLines: 3,
+                      maxLength: 500,
+                      decoration: InputDecoration(
+                        hintText: 'Tell us more about the problem...',
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          if (selectedReason == null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Please select a report reason.'),
+                              ),
+                            );
+                            return;
+                          }
+
+                          setDialogState(() => isSubmitting = true);
+
+                          try {
+                            await ReportService().submitReport(
+                              discoveryId: discovery.id,
+                              reason: selectedReason!,
+                              details: detailsController.text,
+                            );
+
+                            if (!dialogContext.mounted) return;
+
+                            Navigator.pop(dialogContext);
+
+                            if (mounted) {
+                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Report submitted successfully. Thank you!',
+                                  ),
+                                  backgroundColor: AppColors.primary,
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            if (!dialogContext.mounted) return;
+
+                            final errorText = e.toString();
+                            final message = errorText.contains('23505') ||
+                                    errorText.toLowerCase().contains('duplicate')
+                                ? 'You have already reported this discovery.'
+                                : errorText.replaceFirst('Exception: ', '');
+
+                            if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(message),
+                                backgroundColor: AppColors.coral,
+                              ),
+                            );
+
+                            setDialogState(() => isSubmitting = false);
+                          }
+                        },
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Submit Report'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  } finally {
+    detailsController.dispose();
+  }
+}
+
   // ---------------------------------------------------------------------------
   // Discovery Details Modal Bottom Sheet
   // ---------------------------------------------------------------------------
@@ -2363,6 +2553,41 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
                     ),
                     const SizedBox(height: 24),
                   ],
+                ),
+   
+              ),
+            ),
+
+            // Report Discovery Button
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+              child: SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton.icon(
+                  onPressed: () =>
+                      _showReportDiscoveryDialog(discovery),
+                  icon: const Icon(
+                    Icons.flag_rounded,
+                    color: Color(0xFFE06B5A),
+                  ),
+                  label: Text(
+                    'Report this Discovery',
+                    style: GoogleFonts.fredoka(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFFE06B5A),
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(
+                      color: Color(0xFFE06B5A),
+                      width: 1.5,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
                 ),
               ),
             ),
