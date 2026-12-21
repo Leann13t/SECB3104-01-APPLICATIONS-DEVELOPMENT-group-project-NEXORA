@@ -1104,9 +1104,11 @@ class _MapScreenState extends State<MapScreen> with AppDataListener, WidgetsBind
       });
       return;
     }
-    // In hover mode, leave scrolling to FlutterMap for zooming.
-    if (_hoverPan) return;
     if (event is! PointerScrollEvent || HardwareKeyboard.instance.isControlPressed) {
+      return;
+    }
+    // Keep vertical wheel zoom in hover mode, but pan on horizontal swipes.
+    if (_hoverPan && event.scrollDelta.dx.abs() <= event.scrollDelta.dy.abs()) {
       return;
     }
     // Browsers deliver two-finger swipes as wheel events. Claim them before
