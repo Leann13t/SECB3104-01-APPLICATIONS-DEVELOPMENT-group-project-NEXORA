@@ -1,6 +1,9 @@
 import 'dart:async';
+
 import 'package:geolocator/geolocator.dart';
+
 import '../../services/hunt_location.dart';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -90,7 +93,8 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
     final progressPercent = totalCount > 0 ? collectedCount / totalCount : 0.0;
 
     final featuredCreature = HuntLocation.preview(
-      _fix, appData.collection.isCollected,
+      _fix,
+      appData.collection.isCollected,
     );
 
     return Scaffold(
@@ -111,7 +115,7 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
 
                 const SizedBox(height: 14),
 
-                // 2. Collection Trophy Progress Card: "12 / 50 Collected" (Image 2)
+                // 2. Collection Trophy Progress Card: real collected / total count
                 _buildTrophyProgressCard(
                   collectedCount,
                   totalCount,
@@ -126,7 +130,8 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
                 const SizedBox(height: 16),
 
                 // 4. Featured Legendary Banner Card (Image 2)
-                if (featuredCreature != null) _buildLocalHuntCard(featuredCreature),
+                if (featuredCreature != null)
+                  _buildLocalHuntCard(featuredCreature),
 
                 const SizedBox(height: 18),
 
@@ -319,7 +324,7 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
   }
 
   // ---------------------------------------------------------------------------
-  // 2. Trophy Progress Card: "12 / 50 Collected" (matching Image 2)
+  // 2. Trophy Progress Card: "<collected> / <total> Collected"
   // ---------------------------------------------------------------------------
   Widget _buildTrophyProgressCard(
     int collectedCount,
@@ -366,16 +371,19 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
               ),
               const SizedBox(width: 10),
 
-              // "12 / 50 Collected" text
-              Text(
-                '12 / 50 Collected',
-                style: GoogleFonts.fredoka(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF2E2420),
+              // "<collected> / <total> Collected" text
+              Expanded(
+                child: Text(
+                  '$collectedCount / $totalCount Collected',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.fredoka(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF2E2420),
+                  ),
                 ),
               ),
-              const Spacer(),
               if (_isLoadingFromSupabase)
                 const SizedBox(
                   width: 16,
@@ -397,6 +405,7 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
 
           // Rounded Mint-Teal Progress Bar (Image 2)
           Container(
+            width: double.infinity,
             height: 16,
             decoration: BoxDecoration(
               color: const Color(0xFFE8E2DC),
@@ -406,10 +415,11 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: Stack(
+                fit: StackFit.expand,
                 children: [
                   FractionallySizedBox(
                     alignment: Alignment.centerLeft,
-                    widthFactor: 0.24, // 12 / 50
+                    widthFactor: progressPercent.clamp(0.0, 1.0),
                     child: Container(
                       decoration: const BoxDecoration(
                         gradient: LinearGradient(
@@ -478,14 +488,18 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    'Collected',
-                    style: GoogleFonts.fredoka(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: _activeFilterIndex == 0
-                          ? Colors.white
-                          : const Color(0xFF5A4D47),
+                  Flexible(
+                    child: Text(
+                      'Collected',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.fredoka(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: _activeFilterIndex == 0
+                            ? Colors.white
+                            : const Color(0xFF5A4D47),
+                      ),
                     ),
                   ),
                 ],
@@ -528,14 +542,18 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
                         : const Color(0xFF5A4D47),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    'Locked',
-                    style: GoogleFonts.fredoka(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: _activeFilterIndex == 1
-                          ? Colors.white
-                          : const Color(0xFF5A4D47),
+                  Flexible(
+                    child: Text(
+                      'Locked',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.fredoka(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: _activeFilterIndex == 1
+                            ? Colors.white
+                            : const Color(0xFF5A4D47),
+                      ),
                     ),
                   ),
                 ],
@@ -751,7 +769,7 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
       itemCount: list.length,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        childAspectRatio: 0.86,
+        childAspectRatio: 0.78,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
       ),
@@ -802,26 +820,46 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
               ),
             ),
 
-            // Center Character: Replaced emoji with empty image link slot ready for user image insertion!
+            // Center character: the creature's art, or its dark silhouette
+            // with a lock badge until it is collected.
             Positioned(
               top: 14,
               child: isLocked
-                  ? Container(
-                      width: 76,
-                      height: 76,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF6B5852), // Dark silhouette color
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.lock_rounded,
-                          size: 30,
-                          color: Colors.white,
-                        ),
-                      ),
-                    )
+                  ? _buildLockedSilhouette(creature, size: 76)
                   : _buildCreatureImageSlot(creature, size: 76),
+            ),
+
+            // Name and title; kept a mystery until the creature is found.
+            Positioned(
+              top: 96,
+              left: 8,
+              right: 8,
+              child: Column(
+                children: [
+                  Text(
+                    isLocked ? '???' : creature.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.fredoka(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.darkBrown,
+                    ),
+                  ),
+                  Text(
+                    isLocked ? 'Not yet discovered' : creature.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.nunito(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.secondaryText,
+                    ),
+                  ),
+                ],
+              ),
             ),
 
             // Country Ribbon Tag (Image 2: "USA", "China", "Thailand", "Greece", etc.)
@@ -942,6 +980,63 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
     }
   }
 
+  /// Undiscovered creature: its outline filled in dark brown, so explorers
+  /// can guess what they are hunting for, with a small lock badge.
+  Widget _buildLockedSilhouette(CulturalCreature creature, {double size = 76}) {
+    final hasArt = creature.imageAsset.trim().isNotEmpty;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEDE3D8),
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFF6B5852), width: 1.8),
+            ),
+            child: hasArt
+                ? ClipOval(
+                    child: ColorFiltered(
+                      colorFilter: const ColorFilter.mode(
+                        Color(0xFF6B5852),
+                        BlendMode.srcIn,
+                      ),
+                      child: Image.asset(
+                        creature.imageAsset,
+                        fit: BoxFit.cover,
+                        excludeFromSemantics: true,
+                      ),
+                    ),
+                  )
+                : null,
+          ),
+          Positioned(
+            right: -2,
+            bottom: -2,
+            child: Container(
+              width: size * 0.34,
+              height: size * 0.34,
+              decoration: BoxDecoration(
+                color: const Color(0xFF6B5852),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: Icon(
+                Icons.lock_rounded,
+                size: size * 0.18,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEmptyImagePlaceholder({double size = 76}) {
     return Container(
       width: size,
@@ -1021,7 +1116,9 @@ class _HuntScreenState extends State<HuntScreen> with AppDataListener {
                 child: Column(
                   children: [
                     // Character Avatar: Replaced emoji with empty image link slot!
-                    _buildCreatureImageSlot(creature, size: 90),
+                    creature.isCollected
+                        ? _buildCreatureImageSlot(creature, size: 90)
+                        : _buildLockedSilhouette(creature, size: 90),
                     const SizedBox(height: 12),
 
                     // Name & Country
