@@ -424,3 +424,7 @@ enabled = true
 [functions.enhance-description]
 # The handler validates the bearer token with Supabase Auth before calling Gemini.
 verify_jwt = false
+
+[functions.trip-chat]
+# The handler checks the bearer token with Supabase Auth before using Gemini.
+verify_jwt = false
