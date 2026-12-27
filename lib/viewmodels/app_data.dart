@@ -7,6 +7,7 @@ import '../core/models/progress_model.dart';
 import 'collection_viewmodel.dart';
 import 'discovery_viewmodel.dart';
 import 'profile_viewmodel.dart';
+import 'trip_chat.dart';
 
 /// App-wide data shared by every screen.
 ///
@@ -25,6 +26,7 @@ class AppData {
   final DiscoveryViewModel discoveries;
   final CollectionViewModel collection;
   final ProfileViewModel profile;
+  final chat = TripChat();
 
   StreamSubscription<AuthState>? _authSub;
   String? _loadedUserId;
@@ -76,6 +78,7 @@ class AppData {
 
   Future<void> _loadFor(User? user) async {
     _loadedUserId = user?.id;
+    chat.setOwner(user?.id);
     if (user == null) {
       discoveries.clearUser();
       collection.clearUser();
@@ -93,6 +96,7 @@ class AppData {
     discoveries.dispose();
     collection.dispose();
     profile.dispose();
+    chat.dispose();
   }
 }
 
