@@ -157,7 +157,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text(
-                        'Notifications: 2 new Sarawak cultural spots verified!',
+                        'No new notifications.',
                       ),
                       duration: Duration(seconds: 2),
                     ),
