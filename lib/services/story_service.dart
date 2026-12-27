@@ -20,7 +20,7 @@ Future<({String description, String significance})> enhanceStory(
           'significance': draft.significance,
         },
       )
-      .timeout(const Duration(seconds: 30));
+      .timeout(const Duration(seconds: 65));
   final data = response.data;
   if (data is Map &&
       data['description'] is String &&

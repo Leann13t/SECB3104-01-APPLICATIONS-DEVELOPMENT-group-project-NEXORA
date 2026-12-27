@@ -23,9 +23,16 @@ Deno.serve(async (req) => {
   const key = Deno.env.get("GEMINI_API_KEY");
   if (!key) return reply({ error: "Assistant unavailable" }, 503);
   try {
-    const result = await enhance(draft, key, Deno.env.get("GEMINI_MODEL") ?? "gemini-flash-latest");
+    const model = Deno.env.get("STORY_GEMINI_MODEL") || "gemini-3.1-flash-lite";
+    const result = await enhance(draft, key, model);
     return result ? reply(result) : reply({ error: "Try again later" }, 429);
-  } catch {
+  } catch (error) {
+    // Never log the draft, provider response or key.
+    const kind = error instanceof Error ? error.name : "Unknown";
+    console.error("Story generation failed", kind);
+    if (kind === "TimeoutError" || kind === "AbortError") {
+      return reply({ error: "Generation timed out" }, 504);
+    }
     return reply({ error: "Could not generate suggestion" }, 502);
   }
 });

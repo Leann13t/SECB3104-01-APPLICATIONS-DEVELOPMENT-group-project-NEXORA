@@ -28,3 +28,33 @@ test("keeps both supplied fields and rejects incomplete edits", async () => {
   await assert.rejects(enhance(input, "fake", "model", async () => reply(edit, "SAFETY")));
   assert.equal(await enhance(input, "fake", "model", async () => new Response(null, {status: 429})), null);
 });
+
+test("a timeout or 503 uses a different model once", async () => {
+  for (const failure of [503, "timeout"]) {
+    const urls = [];
+    const result = await enhance(draft, "fake", "gemini-3.1-flash-lite", async url => {
+      urls.push(url);
+      if (urls.length === 1) {
+        if (failure === 503) return new Response(null, { status: 503 });
+        throw new DOMException("timeout", "TimeoutError");
+      }
+      return reply({description: "I ate here.", significance: ""});
+    });
+    assert.equal(result.description, "I ate here.");
+    assert.equal(urls.length, 2);
+    assert.match(urls[1], /gemini-flash-latest/);
+  }
+});
+
+test("does not retry invalid keys or quota errors, caps service failures", async () => {
+  for (const status of [403, 429, 503]) {
+    let count = 0;
+    const pending = enhance(draft, "fake", "primary", async () => {
+      count++;
+      return new Response(null, {status});
+    });
+    if (status === 429) assert.equal(await pending, null);
+    else await assert.rejects(pending);
+    assert.equal(count, status === 503 ? 2 : 1);
+  }
+});

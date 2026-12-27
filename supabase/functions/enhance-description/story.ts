@@ -12,12 +12,26 @@ export function parseDraft(body: unknown): Draft | null {
   return draft.description ? draft : null;
 }
 
+class ModelUnavailable extends Error {}
+
 export async function enhance(draft: Draft, key: string, model: string, request = fetch) {
+  const fallback = "gemini-flash-latest";
+  try {
+    return await generate(draft, key, model, request);
+  } catch (error) {
+    const timedOut = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
+    if (model === fallback || !(error instanceof ModelUnavailable || timedOut)) throw error;
+    console.warn("Story model unavailable, trying fallback");
+    return generate(draft, key, fallback, request);
+  }
+}
+
+async function generate(draft: Draft, key: string, model: string, request: typeof fetch) {
   const response = await request(
     "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent",
     {
       method: "POST",
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(15000),
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text:
@@ -37,7 +51,11 @@ export async function enhance(draft: Draft, key: string, model: string, request 
     },
   );
   if (response.status === 429) return null;
-  if (!response.ok) throw new Error("Generation failed");
+  if (!response.ok) {
+    console.error("Gemini HTTP status", response.status);
+    if ([404, 500, 502, 503, 504].includes(response.status)) throw new ModelUnavailable();
+    throw new Error("Generation failed");
+  }
   const candidate = (await response.json()).candidates?.[0];
   if (candidate?.finishReason !== "STOP") throw new Error("Incomplete suggestion");
   const result = JSON.parse(candidate.content.parts[0].text);
