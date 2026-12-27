@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -280,8 +282,12 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
         401 => 'Sign in again to use the assistant.',
         400 || 413 => 'Shorten your draft to 3,000 characters per field.',
         429 => 'The assistant is busy. Try again later.',
+        502 => 'Gemini could not return a usable suggestion. Try again.',
+        504 => 'The assistant timed out. Your draft is saved on this screen.',
         _ => 'The assistant is unavailable. Your draft is unchanged.',
       });
+    } on TimeoutException {
+      if (mounted) _showMessage('Request timed out. Your draft is unchanged.');
     } catch (_) {
       if (mounted) _showMessage('Could not get a suggestion. Your draft is unchanged.');
     } finally {
