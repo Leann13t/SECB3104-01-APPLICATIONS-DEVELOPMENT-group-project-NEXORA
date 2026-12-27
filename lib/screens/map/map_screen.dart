@@ -18,6 +18,8 @@ import '../../core/theme/app_colors.dart';
 import '../../viewmodels/app_data.dart';
 import '../../services/hunt_location.dart';
 import '../../services/report_service.dart';
+import '../../services/place_search.dart';
+import '../../core/widgets/place_choices.dart';
 
 class MapScreen extends StatefulWidget {
   final bool active;
@@ -43,6 +45,67 @@ class _MapScreenState extends State<MapScreen>
   CulturalCategory? _selectedCategory;
   Discovery? _selectedDiscovery;
   String _searchQuery = '';
+  PlaceHit? _searchHit;
+  int _searchToken = 0;
+  bool _searching = false;
+
+  void _changeSearch(String value) {
+    setState(() {
+      _searchToken++;
+      _searching = false;
+      _searchHit = null;
+      _searchQuery = value;
+      _selectedDiscovery = null;
+    });
+  }
+
+  Future<void> _findPlace() async {
+    final query = _searchController.text.trim();
+    if (query.isEmpty || _searching) return;
+    FocusScope.of(context).unfocus();
+    appData.discoveries.recordSearch(query, submitted: true);
+    final token = ++_searchToken;
+    setState(() => _searching = true);
+    try {
+      final local = _filteredDiscoveries.where(_hasValidCoordinates).toList();
+      final hits = local.isEmpty ? await searchPlaces(query) : [
+        for (final d in local) (label: '${d.title} ? ${d.location}',
+            point: LatLng(d.latitude!, d.longitude!), area: false),
+      ];
+      if (!mounted || token != _searchToken || !widget.active) return;
+      if (hits.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No match. Try the street and town.')));
+        return;
+      }
+      final hit = hits.length == 1 ? hits.single : await choosePlace(context, hits);
+      if (!mounted || token != _searchToken || hit == null || !widget.active) return;
+      setState(() {
+        _hasUserInteractedWithMap = true;
+        _hoverPan = false;
+        _usePrototypeMap = false;
+        _searchHit = local.isEmpty ? hit : null;
+        _selectedDiscovery = local.isEmpty ? null : local[hits.indexOf(hit)];
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && token == _searchToken && _mapReady && widget.active) {
+          _mapController.move(hit.point, hit.area ? 16 : 17);
+        }
+      });
+      if (local.isEmpty) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(hit.label)));
+      }
+    } catch (_) {
+      if (mounted && token == _searchToken && widget.active) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not search. Check your connection or try coordinates.')));
+      }
+    } finally {
+      if (mounted && token == _searchToken) setState(() => _searching = false);
+    }
+  }
 
   bool _usePrototypeMap = false;
   bool _mapReady = false;
@@ -261,6 +324,15 @@ class _MapScreenState extends State<MapScreen>
   // ---------------------------------------------------------------------------
   List<Marker> _buildMapMarkers() {
     final markers = <Marker>[];
+    final hit = _searchHit;
+    if (hit != null) {
+      markers.add(Marker(
+        point: hit.point, width: 44, height: 44,
+        alignment: Alignment.topCenter,
+        child: Tooltip(message: hit.label, child: const Icon(
+          Icons.location_pin, color: AppColors.coral, size: 44)),
+      ));
+    }
 
     for (final discovery in _filteredDiscoveries) {
       if (!_hasValidCoordinates(discovery)) {
@@ -1013,7 +1085,8 @@ class _MapScreenState extends State<MapScreen>
         child: LayoutBuilder(
           builder: (context, constraints) {
             final bool isWideScreen = constraints.maxWidth > 600;
-            final double cardBottom = navBarClearance;
+            // Reserve space above the navigation bar for the chat launcher.
+            final double cardBottom = navBarClearance + 68;
             final double maxControlsBottom =
                 (constraints.maxHeight - topInset - 162.0 - 186.0).clamp(
                   cardBottom + 12,
@@ -1021,7 +1094,7 @@ class _MapScreenState extends State<MapScreen>
                 );
             final double controlsBottom = _selectedDiscovery != null
                 ? (cardBottom + 206).clamp(cardBottom + 12, maxControlsBottom)
-                : navBarClearance + 14;
+                : cardBottom + 8;
 
             return Stack(
               fit: StackFit.expand,
@@ -1382,18 +1455,22 @@ class _MapScreenState extends State<MapScreen>
       ),
       child: Row(
         children: [
-          const SizedBox(width: 12),
-          const Icon(Icons.search_rounded, color: Color(0xFF5A4D47), size: 20),
-          const SizedBox(width: 8),
+          IconButton(
+            tooltip: 'Search map',
+            onPressed: _searching ? null : _findPlace,
+            icon: _searching
+                ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.search_rounded, color: Color(0xFF5A4D47), size: 20),
+          ),
           Expanded(
             child: TextField(
               controller: _searchController,
               onChanged: (val) {
-                setState(() => _searchQuery = val);
+                _changeSearch(val);
                 appData.discoveries.recordSearch(val);
               },
-              onSubmitted: (val) =>
-                  appData.discoveries.recordSearch(val, submitted: true),
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _findPlace(),
               style: GoogleFonts.nunito(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1407,6 +1484,10 @@ class _MapScreenState extends State<MapScreen>
                   color: const Color(0xFF9E9590),
                 ),
                 border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                filled: false,
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(vertical: 10),
               ),
@@ -1417,7 +1498,7 @@ class _MapScreenState extends State<MapScreen>
               icon: const Icon(Icons.clear, size: 16, color: Colors.grey),
               onPressed: () {
                 _searchController.clear();
-                setState(() => _searchQuery = '');
+                _changeSearch('');
               },
             ),
           // Filter toggle button (sliders icon, matching Image 1)
