@@ -9,6 +9,8 @@ import '../../core/models/progress_model.dart';
 import '../../core/theme/app_colors.dart';
 import '../../viewmodels/app_data.dart';
 import '../upload/upload_screen.dart';
+import '../upload/venue_picker.dart';
+import 'package:latlong2/latlong.dart';
 
 class ProfileScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -200,6 +202,39 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
     bioController.dispose();
   }
 
+  Future<void> _changePin(Discovery discovery) async {
+    final old = discovery.latitude == null || discovery.longitude == null
+        ? null : LatLng(discovery.latitude!, discovery.longitude!);
+    final point = await Navigator.push<LatLng>(
+      context,
+      MaterialPageRoute(builder: (_) => VenuePicker(
+        initial: old,
+        address: discovery.location,
+        confirmLabel: 'Save pin and run review',
+      )),
+    );
+    if (!mounted || point == null) return;
+    if (point == old) {
+      _showSnack('The pin is unchanged. Tap a new spot on the map to move it.');
+      return;
+    }
+    final discoveries = appData.discoveries;
+    _showSnack('Saving the new pin and reviewing your post...');
+    final saved = await discoveries.update(discovery, discovery.copyWith(
+      latitude: point.latitude,
+      longitude: point.longitude,
+    ));
+    if (!mounted) return;
+    if (saved == null) {
+      _showSnack(discoveries.lastError ?? 'Could not save the pin.', isError: true);
+    } else if (saved.isPending) {
+      _showSnack('Pin saved. Review pending. You can retry from your profile.');
+    } else {
+      _showSnack(saved.isApproved ? 'Approved. Your post is on the map.'
+          : saved.reviewNote ?? 'Review the address and pin.', isError: saved.isRejected);
+    }
+  }
+
   Future<void> _editDiscovery(Discovery discovery) async {
     await Navigator.push<Discovery>(
       context,
@@ -267,13 +302,14 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
   void _showContributionActions(Discovery discovery) {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFFFFF9F0),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(
               title: Text(
@@ -296,6 +332,14 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
               ),
             ),
             const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.edit_location_alt_outlined),
+              title: const Text('View or change pin'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _changePin(discovery);
+              },
+            ),
             if (discovery.isPending)
               ListTile(
                 leading: const Icon(Icons.auto_awesome_rounded),
@@ -500,11 +544,6 @@ class _ProfileScreenState extends State<ProfileScreen> with AppDataListener {
 
                   // 6. Saved (bookmarked) gems
                   _buildSavedSection(),
-
-                  const SizedBox(height: 22),
-
-                  // 6. About Project & Group Info
-                  _buildProjectInfoCard(),
 
                   const SizedBox(height: 22),
 
@@ -1429,59 +1468,6 @@ Widget _buildBadgeIcon(Map<String, dynamic> badge) {
                 fontWeight: FontWeight.w700,
                 color: AppColors.primary,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // 6. Project & Group Info
-  // ---------------------------------------------------------------------------
-  Widget _buildProjectInfoCard() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFBF6EF),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFD6CBC3), width: 1.5),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.darkBrown, width: 1.2),
-            ),
-            child: const Text('🎓', style: TextStyle(fontSize: 20)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'LoraGuide • Group NEXORA',
-                  style: GoogleFonts.fredoka(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.darkBrown,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'SECB3104 Applications Development\nLocation-based cultural discovery for local food, heritage, murals and crafts in Sarawak.',
-                  style: GoogleFonts.nunito(
-                    fontSize: 11,
-                    height: 1.35,
-                    color: AppColors.secondaryText,
-                  ),
-                ),
-              ],
             ),
           ),
         ],
