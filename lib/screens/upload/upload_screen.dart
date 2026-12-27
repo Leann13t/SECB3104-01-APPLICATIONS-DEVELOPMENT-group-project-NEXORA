@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:latlong2/latlong.dart';
+import 'venue_picker.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -160,6 +162,28 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
   // ---------------------------------------------------------------------------
   // GPS Location Pinning
   // ---------------------------------------------------------------------------
+  LatLng? get _venue => _selectedLatitude == null || _selectedLongitude == null
+      ? null : LatLng(_selectedLatitude!, _selectedLongitude!);
+
+  void _setVenue(LatLng point) {
+    final previous = _venue;
+    if (previous != null && _locationController.text ==
+        'Near ${previous.latitude.toStringAsFixed(5)}, ${previous.longitude.toStringAsFixed(5)}') {
+      _locationController.clear();
+    }
+    setState(() {
+      _selectedLatitude = point.latitude;
+      _selectedLongitude = point.longitude;
+    });
+  }
+
+  Future<void> _pickVenue() async {
+    final point = await Navigator.push<LatLng>(
+      context, MaterialPageRoute(builder: (_) => VenuePicker(initial: _venue, address: _locationController.text)),
+    );
+    if (mounted && point != null) _setVenue(point);
+  }
+
   Future<void> _useCurrentGpsLocation() async {
     if (_isLocating) return;
     setState(() => _isLocating = true);
@@ -183,15 +207,7 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
             ),
           );
           if (!mounted) return;
-          setState(() {
-            _selectedLatitude = position.latitude;
-            _selectedLongitude = position.longitude;
-            if (_locationController.text.trim().isEmpty) {
-              _locationController.text =
-                  'Near ${position.latitude.toStringAsFixed(5)}, '
-                  '${position.longitude.toStringAsFixed(5)}';
-            }
-          });
+          _setVenue(LatLng(position.latitude, position.longitude));
         }
       }
     } catch (e) {
@@ -335,7 +351,7 @@ class _UploadScreenState extends State<UploadScreen> with AppDataListener {
     }
     if (_selectedLatitude == null || _selectedLongitude == null) {
       _showMessage(
-        'Tap "Use GPS" at the place so it can be pinned on the map.',
+        'Choose the place on the map, or use GPS if you are there now.',
       );
       return;
     }
@@ -1224,7 +1240,7 @@ Widget _buildCategorySelector() {
             ),
             const SizedBox(width: 8),
             GestureDetector(
-              onTap: _isLocating ? null : _useCurrentGpsLocation,
+              onTap: _isLocating || _isSubmitting ? null : _useCurrentGpsLocation,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -1244,9 +1260,7 @@ Widget _buildCategorySelector() {
                     Text(
                       _isLocating
                           ? 'Locating...'
-                          : _selectedLatitude != null
-                          ? 'GPS pinned ✓'
-                          : 'Use GPS',
+                          : 'Use GPS here',
                       style: GoogleFonts.fredoka(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -1281,7 +1295,7 @@ Widget _buildCategorySelector() {
               color: AppColors.darkBrown,
             ),
             decoration: InputDecoration(
-              hintText: 'e.g. Sibu Central Market, Jalan Channel, Sarawak',
+              hintText: 'Place name, street, city and country',
               hintStyle: GoogleFonts.nunito(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w500,
@@ -1300,6 +1314,21 @@ Widget _buildCategorySelector() {
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        const Text(
+          'Already left? Pin the place you visited. Typing an address does not move the pin.',
+          style: TextStyle(fontSize: 12, color: AppColors.darkBrown),
+        ),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _isLocating || _isSubmitting ? null : _pickVenue,
+            icon: const Icon(Icons.map_outlined),
+            label: Text(_venue == null ? 'Choose on map' : 'View or change pin'),
+          ),
+        ),
+        if (_venue != null)
+          Text('Venue pin: ${_selectedLatitude!.toStringAsFixed(5)}, ${_selectedLongitude!.toStringAsFixed(5)}'),
       ],
     );
   }
@@ -1523,7 +1552,7 @@ Widget _buildCategorySelector() {
   // ---------------------------------------------------------------------------
   Widget _buildSubmitButton() {
     return GestureDetector(
-      onTap: _isSubmitting || _isAiEnhancing ? null : _handleSubmit,
+      onTap: _isSubmitting || _isAiEnhancing || _isLocating ? null : _handleSubmit,
       child: Container(
         width: double.infinity,
         height: 52,
