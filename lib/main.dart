@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/theme/app_theme.dart';
+import 'core/widgets/chat_overlay.dart';
 import 'screens/main_navigation.dart';
 import 'splash_page.dart';
 import 'login_page.dart';
@@ -55,6 +56,7 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   late final AppData _appData;
+  final _routes = ChatRoutes();
 
   @override
   void initState() {
@@ -76,6 +78,10 @@ class _MyAppState extends State<MyApp> {
       data: _appData,
       child: MaterialApp(
         title: 'Nexora',
+        navigatorObservers: [_routes],
+        builder: (context, child) => ChatOverlay(
+          routes: _routes, chat: _appData.chat, child: child!,
+        ),
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         // Returning users skip the splash/login flow.
