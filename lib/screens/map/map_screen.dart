@@ -69,7 +69,7 @@ class _MapScreenState extends State<MapScreen>
     try {
       final local = _filteredDiscoveries.where(_hasValidCoordinates).toList();
       final hits = local.isEmpty ? await searchPlaces(query) : [
-        for (final d in local) (label: '${d.title} ? ${d.location}',
+        for (final d in local) (label: '${d.title} · ${d.location}',
             point: LatLng(d.latitude!, d.longitude!), area: false),
       ];
       if (!mounted || token != _searchToken || !widget.active) return;
