@@ -21,7 +21,9 @@ class AppData {
     ProfileViewModel? profile,
   }) : discoveries = discoveries ?? DiscoveryViewModel(),
        collection = collection ?? CollectionViewModel(),
-       profile = profile ?? ProfileViewModel();
+       profile = profile ?? ProfileViewModel() {
+    this.discoveries.onApproved = this.collection.refreshAwards;
+  }
 
   final DiscoveryViewModel discoveries;
   final CollectionViewModel collection;
@@ -78,7 +80,7 @@ class AppData {
 
   Future<void> _loadFor(User? user) async {
     _loadedUserId = user?.id;
-    chat.setOwner(user?.id);
+    chat.setOwner(user?.isAnonymous == true ? null : user?.id);
     if (user == null) {
       discoveries.clearUser();
       collection.clearUser();

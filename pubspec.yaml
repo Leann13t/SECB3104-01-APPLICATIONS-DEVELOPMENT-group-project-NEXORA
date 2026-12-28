@@ -71,7 +71,10 @@ flutter:
     - assets/images/
     - assets/icons/
     - assets/spotlight/
+    - assets/recommendations/
     - assets/creatures/
+    - assets/icons/hunt/malaysia/
+    - assets/hunt_countries.json
 
 
 

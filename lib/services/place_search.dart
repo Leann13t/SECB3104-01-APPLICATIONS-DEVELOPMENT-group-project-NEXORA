@@ -39,8 +39,6 @@ PlaceHit? suggestedVenue(String query) {
 Future<List<PlaceHit>> searchPlaces(String query, {http.Client? client}) async {
   final coords = parseVenueCoordinates(query);
   if (coords != null) return [(label: query, point: coords, area: false)];
-  final venue = suggestedVenue(query);
-  if (venue != null) return [venue];
   final url = Uri.https('photon.komoot.io', '/api/', {
     'q': query.trim(),
     'limit': '6',
