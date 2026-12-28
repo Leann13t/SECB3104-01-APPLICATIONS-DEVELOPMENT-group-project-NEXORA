@@ -29,36 +29,50 @@ void main() {
       expect(hits.single.area, isTrue);
     },
   );
-  testWidgets('main map moves to the searched cafe and uses a single border', (
-    tester,
-  ) async {
-    final data = await tester.runAsync(loadedGuestAppData);
-    await tester.pumpWidget(
-      AppScope(
-        data: data!,
-        child: const MaterialApp(home: MapScreen()),
-      ),
-    );
-    await tester.pump();
-    final field = find.byType(TextField).first;
-    expect(
-      tester.widget<TextField>(field).decoration!.focusedBorder,
-      InputBorder.none,
-    );
-    await tester.enterText(field, 'aloha 93 cafe');
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pump();
-    await tester.pump();
-    final camera = tester
-        .widget<FlutterMap>(find.byType(FlutterMap))
-        .mapController!
-        .camera;
-    expect(camera.center.latitude, closeTo(2.2936934, 0.00001));
-    expect(camera.center.longitude, closeTo(111.8269141, 0.00001));
-    await tester.pump(const Duration(seconds: 1));
-  });
+  test(
+    'venue name uses the provider label and never forces a local pin',
+    () async {
+      final results = await searchPlaces(
+        'Aloha 93 Cafe',
+        client: MockClient((r) async {
+          expect(r.url.queryParameters['q'], 'Aloha 93 Cafe');
+          return Response('{"features":[]}', 200);
+        }),
+      );
+      expect(results, isEmpty);
+    },
+  );
   testWidgets(
-    'an old Johor pin opens at the Sibu suggestion for confirmation',
+    'main map moves to the searched coordinates and uses a single border',
+    (tester) async {
+      final data = await tester.runAsync(loadedGuestAppData);
+      await tester.pumpWidget(
+        AppScope(
+          data: data!,
+          child: const MaterialApp(home: MapScreen()),
+        ),
+      );
+      await tester.pump();
+      final field = find.byType(TextField).first;
+      expect(
+        tester.widget<TextField>(field).decoration!.focusedBorder,
+        InputBorder.none,
+      );
+      await tester.enterText(field, '35.68, 139.76');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump();
+      await tester.pump();
+      final camera = tester
+          .widget<FlutterMap>(find.byType(FlutterMap))
+          .mapController!
+          .camera;
+      expect(camera.center.latitude, closeTo(35.68, 0.00001));
+      expect(camera.center.longitude, closeTo(139.76, 0.00001));
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+  testWidgets(
+    'a saved pin stays unchanged even if the address mentions another city',
     (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -70,7 +84,7 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.textContaining('2.29369'), findsOneWidget);
+      expect(find.textContaining('1.56000'), findsOneWidget);
       expect(find.text('Save pin and run review'), findsOneWidget);
     },
   );
