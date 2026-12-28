@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../viewmodels/app_data.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -14,7 +15,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _notificationsEnabled = true;
   bool _locationEnabled = true;
   String _selectedLanguage = 'English';
 
@@ -223,22 +223,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
             _settingTile(
               title: 'Notifications',
-              subtitle: 'Choose what you want to hear about',
+              subtitle: 'Manage unread badges on Home and Map',
               onTap: () {
+                final inbox = AppScope.of(context).discoveries.notices;
                 showDialog(
                   context: context,
-                  builder: (dialogContext) => StatefulBuilder(
-                    builder: (context, updateDialog) => AlertDialog(
+                  builder: (dialogContext) => ListenableBuilder(
+                    listenable: inbox,
+                    builder: (context, _) => AlertDialog(
                       title: const Text('Notifications'),
                       content: SwitchListTile(
-                        title: const Text('Enable notifications'),
-                        value: _notificationsEnabled,
-                        onChanged: (value) {
-                          setState(() {
-                            _notificationsEnabled = value;
-                          });
-                          updateDialog(() {});
-                        },
+                        title: const Text('Show unread badge'),
+                        subtitle: Text(inbox.signedIn ? 'You can always open the bell to see your updates.' : 'Sign in to change this setting.'),
+                        value: inbox.enabled,
+                        onChanged: inbox.signedIn ? inbox.setEnabled : null,
                       ),
                       actions: [
                         TextButton(
