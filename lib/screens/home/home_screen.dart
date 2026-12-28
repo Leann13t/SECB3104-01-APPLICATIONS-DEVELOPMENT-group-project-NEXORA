@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../services/auth_service.dart';
 import '../../viewmodels/app_data.dart';
 import '../../core/widgets/notification_bell.dart';
+import '../../services/place_photos.dart';
 import 'recommendation_photo.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -1207,7 +1208,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
               ),
             ),
     );
-    final fallback = recommended && item.isApproved
+    final fallback = item.isApproved && (recommended || (item.userId == null && PlacePhotos.examples.containsKey(item.title.trim())))
         ? RecommendationPhoto(item: item, placeholder: placeholder)
         : placeholder;
     return GestureDetector(
