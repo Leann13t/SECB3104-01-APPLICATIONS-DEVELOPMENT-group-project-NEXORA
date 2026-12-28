@@ -6,6 +6,41 @@ import 'package:nexora/core/widgets/chat_overlay.dart';
 import 'package:nexora/viewmodels/trip_chat.dart';
 
 void main() {
+  testWidgets(
+    'chat is hidden before sign-in, on auth screens, and after logout',
+    (tester) async {
+      final routes = ChatRoutes();
+      final chat = TripChat();
+      final key = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: key,
+          navigatorObservers: [routes],
+          builder: (_, child) =>
+              ChatOverlay(routes: routes, chat: chat, child: child!),
+          home: const Scaffold(body: Text('Guest')),
+          routes: {'/login': (_) => const Scaffold(body: Text('Log in'))},
+        ),
+      );
+      await tester.pumpAndSettle();
+      final button = find.bySemanticsLabel('Ask Lora AI');
+      expect(button, findsNothing);
+      key.currentState!.pushNamed('/login');
+      await tester.pumpAndSettle();
+      chat.setOwner('user');
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      key.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      chat.setOwner(null);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      expect(find.byType(ChatPanel), findsNothing);
+    },
+  );
   test('guest cannot send and account change drops pending replies', () async {
     final reply = Completer<String>();
     final chat = TripChat(ask: (_) => reply.future);
