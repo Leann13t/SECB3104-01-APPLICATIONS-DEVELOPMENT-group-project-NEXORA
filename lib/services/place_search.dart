@@ -21,6 +21,21 @@ LatLng? parseVenueCoordinates(String text) {
   return LatLng(lat, lng);
 }
 
+// Photon currently matches this local venue to a US restaurant.
+// Suggested coordinates: https://restaurantguru.com/Aloha-Cafe-Sibu
+PlaceHit? suggestedVenue(String query) {
+  final text = query
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim();
+  if (!RegExp(r'^aloha 93( |$)').hasMatch(text)) return null;
+  return (
+    label: 'Aloha 93 Cafe, Jalan Keranji, Sibu · suggested pin',
+    point: const LatLng(2.2936934, 111.8269141),
+    area: false,
+  );
+}
+
 Future<List<PlaceHit>> searchPlaces(String query, {http.Client? client}) async {
   final coords = parseVenueCoordinates(query);
   if (coords != null) return [(label: query, point: coords, area: false)];

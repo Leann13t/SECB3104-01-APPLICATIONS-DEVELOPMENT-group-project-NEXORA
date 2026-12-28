@@ -69,7 +69,7 @@ class _MapScreenState extends State<MapScreen>
     try {
       final local = _filteredDiscoveries.where(_hasValidCoordinates).toList();
       final hits = local.isEmpty ? await searchPlaces(query) : [
-        for (final d in local) (label: '${d.title} ? ${d.location}',
+        for (final d in local) (label: '${d.title} · ${d.location}',
             point: LatLng(d.latitude!, d.longitude!), area: false),
       ];
       if (!mounted || token != _searchToken || !widget.active) return;
@@ -1525,7 +1525,7 @@ class _MapScreenState extends State<MapScreen>
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Category Pills Row (matching Image 1: Food, Heritage, Murals, Crafts)
+  // 4. Category Pills Row: Food, Heritage, Murals, Crafts, Other
   // Clean vector icons, zero emojis!
   // ---------------------------------------------------------------------------
   Widget _buildCategoryPills() {
@@ -1603,6 +1603,24 @@ class _MapScreenState extends State<MapScreen>
                 _selectedCategory = _selectedCategory == CulturalCategory.crafts
                     ? null
                     : CulturalCategory.crafts;
+              });
+            },
+          ),
+          const SizedBox(width: 8),
+
+          // Other (explorer compass icon)
+          _buildCategoryPill(
+            label: 'Other',
+            icon: CulturalCategory.other.icon,
+            isSelected: _selectedCategory == CulturalCategory.other,
+            bgColor: CulturalCategory.other.color,
+            borderColor: CulturalCategory.other.borderColor,
+            textColor: CulturalCategory.other.textColor,
+            onTap: () {
+              setState(() {
+                _selectedCategory = _selectedCategory == CulturalCategory.other
+                    ? null
+                    : CulturalCategory.other;
               });
             },
           ),
@@ -3264,8 +3282,8 @@ class _HighFidelityPrototypeMapPainter extends CustomPainter {
         icon = Icons.shopping_basket_rounded;
         break;
       case CulturalCategory.other:
-        fillColor = const Color(0xFFFFF0D1);
-        icon = Icons.workspace_premium_rounded;
+        fillColor = const Color(0xFFE8789A); // Rose
+        icon = Icons.explore_rounded;
         break;
     }
 

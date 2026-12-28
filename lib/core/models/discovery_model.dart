@@ -35,7 +35,7 @@ enum CulturalCategory {
       case CulturalCategory.crafts:
         return Icons.shopping_basket_rounded;
       case CulturalCategory.other:
-        return Icons.workspace_premium_rounded;
+        return Icons.explore_rounded;
     }
   }
 
@@ -50,7 +50,7 @@ enum CulturalCategory {
       case CulturalCategory.crafts:
         return const Color(0xFFFFF6DF);
       case CulturalCategory.other:
-        return const Color(0xFFFFF0D1);
+        return const Color(0xFFFFE8EF);
     }
   }
 
@@ -65,7 +65,7 @@ enum CulturalCategory {
       case CulturalCategory.crafts:
         return const Color(0xFFE2B248);
       case CulturalCategory.other:
-        return const Color(0xFFD9B36C);
+        return const Color(0xFFE8789A);
     }
   }
 
@@ -80,7 +80,7 @@ enum CulturalCategory {
       case CulturalCategory.crafts:
         return const Color(0xFF8C6409);
       case CulturalCategory.other:
-        return const Color(0xFF8C6409);
+        return const Color(0xFFA3324F);
     }
   }
 }
