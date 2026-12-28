@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../core/models/discovery_model.dart';
 import '../services/discovery_service.dart';
 import 'data_errors.dart';
+import 'contribution_inbox.dart';
 
 /// Shared state for discoveries: the public feed (Home, Map), the signed-in
 /// user's own posts (Profile) and their bookmarks.
@@ -14,8 +15,10 @@ class DiscoveryViewModel extends ChangeNotifier {
     : _service = service ?? DiscoveryService();
 
   final DiscoveryService _service;
+  Future<void> Function(String userId)? onApproved;
 
   String? _userId;
+  final notices = ContributionInbox();
   Timer? _searchTimer;
   List<String> _recentIds = const [];
 
@@ -97,11 +100,17 @@ class DiscoveryViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _searchTimer?.cancel();
+    notices.dispose();
     super.dispose();
   }
 
   List<Discovery> _feed = const [];
-  List<Discovery> _mine = const [];
+  List<Discovery> _posts = const [];
+  List<Discovery> get _mine => _posts;
+  set _mine(List<Discovery> posts) {
+    _posts = posts;
+    notices.sync(posts);
+  }
   Set<String> _savedIds = {};
   bool _isLoading = false;
   bool _hasLoaded = false;
@@ -158,6 +167,8 @@ class DiscoveryViewModel extends ChangeNotifier {
     if (changedUser) {
       _searchTimer?.cancel();
       _recentIds = const [];
+      _mine = const [];
+      _savedIds = {};
     }
     _userId = userId;
     _isLoading = true;
@@ -169,7 +180,9 @@ class DiscoveryViewModel extends ChangeNotifier {
         if (userId != null) _service.fetchByUser(userId),
         if (userId != null) _service.fetchSavedIds(userId),
         if (changedUser && userId != null) _restoreHistory(userId),
+        if (changedUser) notices.switchAccount(userId),
       ]);
+      if (_userId != userId) return;
       _feed = results[0] as List<Discovery>;
       _mine = userId != null ? results[1] as List<Discovery> : const [];
       _savedIds = userId != null ? results[2] as Set<String> : {};
@@ -190,6 +203,7 @@ class DiscoveryViewModel extends ChangeNotifier {
     _searchTimer?.cancel();
     _recentIds = const [];
     _userId = null;
+    notices.switchAccount(null);
     _mine = const [];
     _savedIds = {};
     notifyListeners();
@@ -210,10 +224,11 @@ class DiscoveryViewModel extends ChangeNotifier {
         draft: draft,
         photo: photo,
       );
+      if (_userId != userId) return created;
       _mine = [created, ..._mine];
       return created;
     });
-    return created == null ? null : review(created);
+    return created == null || _userId != userId ? null : review(created);
   }
 
   /// Returns the updated discovery, or null on failure (see [lastError]).
@@ -233,9 +248,10 @@ class DiscoveryViewModel extends ChangeNotifier {
         newPhoto: newPhoto,
         removePhoto: removePhoto,
       );
-      _applyReviewState(updated);
+      if (_userId == userId) _applyReviewState(updated);
       return updated;
     });
+    if (_userId != userId) return null;
     if (updated == null || !updated.isPending) return updated;
     return review(updated);
   }
@@ -248,9 +264,14 @@ class DiscoveryViewModel extends ChangeNotifier {
     _photoRemoved = false;
     if (!discovery.isPending) return discovery;
     try {
+      final owner = _userId;
       final reviewed = await _service.requestAiReview(discovery.id);
+      if (owner != _userId) return discovery;
       _photoRemoved = discovery.hasCustomImage && !reviewed.hasCustomImage;
       _applyReviewState(reviewed);
+      if (reviewed.isApproved && owner != null) {
+        await onApproved?.call(owner);
+      }
       notifyListeners();
       return reviewed;
     } catch (e) {
