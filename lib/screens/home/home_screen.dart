@@ -560,7 +560,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
       case CulturalCategory.crafts:
         return 'assets/images/craft_icon.png';
       case CulturalCategory.other:
-        return null;
+        return 'assets/images/other_icon.png';
     }
   }
 
