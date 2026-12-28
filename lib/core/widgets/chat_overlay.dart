@@ -8,7 +8,13 @@ class ChatRoutes extends NavigatorObserver {
   @override
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      visible.value = topRoute is PageRoute;
+      visible.value =
+          topRoute is PageRoute &&
+          !const {
+            '/login',
+            '/register',
+            '/splash',
+          }.contains(topRoute.settings.name);
     });
   }
 }
@@ -31,7 +37,7 @@ class _ChatOverlayState extends State<ChatOverlay> {
   Offset? position;
   void open() {
     final nav = widget.routes.navigator;
-    if (nav?.overlay == null) return;
+    if (!widget.chat.signedIn || nav?.overlay == null) return;
     FocusManager.instance.primaryFocus?.unfocus();
     showModalBottomSheet<void>(
       context: nav!.overlay!.context,
@@ -78,10 +84,12 @@ class _ChatOverlayState extends State<ChatOverlay> {
         Positioned(
           left: offset.dx,
           top: offset.dy,
-          child: ValueListenableBuilder(
-            valueListenable: widget.routes.visible,
-            builder: (context, show, _) {
-              if (!show || MediaQuery.viewInsetsOf(context).bottom > 0) {
+          child: ListenableBuilder(
+            listenable: Listenable.merge([widget.routes.visible, widget.chat]),
+            builder: (context, _) {
+              if (!widget.chat.signedIn ||
+                  !widget.routes.visible.value ||
+                  MediaQuery.viewInsetsOf(context).bottom > 0) {
                 return const SizedBox.shrink();
               }
               return GestureDetector(
@@ -148,7 +156,15 @@ class _ChatPanelState extends State<ChatPanel> {
   }
 
   void changed() {
-    if (!chat.signedIn) input.clear();
+    if (!chat.signedIn) {
+      input.clear();
+      final route = ModalRoute.of(context);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !chat.signedIn && route?.isCurrent == true) {
+          Navigator.pop(context);
+        }
+      });
+    }
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && scroll.hasClients) scroll.jumpTo(0);
