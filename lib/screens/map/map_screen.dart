@@ -16,6 +16,7 @@ import '../../core/models/creature_model.dart';
 import '../../core/models/discovery_model.dart';
 import '../../core/theme/app_colors.dart';
 import '../../viewmodels/app_data.dart';
+import '../../core/widgets/notification_bell.dart';
 import '../../services/hunt_location.dart';
 import '../../services/report_service.dart';
 import '../../services/place_search.dart';
@@ -382,10 +383,11 @@ class _MapScreenState extends State<MapScreen>
       );
     }
 
-    if (_isNearHuntLocation && _nearbyCreature != null) {
+    final nearby = _nearbyCreature;
+    if (nearby != null) {
       markers.add(
         Marker(
-          point: LatLng(_nearbyCreature!.latitude, _nearbyCreature!.longitude),
+          point: LatLng(nearby.latitude, nearby.longitude),
           width: 42,
           height: 42,
           child: GestureDetector(
@@ -393,11 +395,13 @@ class _MapScreenState extends State<MapScreen>
               final creature = _nearbyCreature;
               if (creature != null) _showHuntEncounterModal(creature);
             },
-            child: const Icon(
-              Icons.pets_rounded,
-              color: Color(0xFFD98BA8),
-              size: 38,
-            ),
+            child: _canCollect(nearby) && nearby.imageAsset.isNotEmpty
+                ? DecoratedBox(
+                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                    child: Image.asset(nearby.imageAsset, cacheWidth: 160,
+                        fit: BoxFit.contain, semanticLabel: nearby.name),
+                  )
+                : const Icon(Icons.pets_rounded, color: Color(0xFFD98BA8), size: 38),
           ),
         ),
       );
@@ -807,7 +811,9 @@ class _MapScreenState extends State<MapScreen>
                           ],
                         ),
                         child: ClipOval(
-                          child: creature.imageUrl.trim().isNotEmpty
+                          child: !reached
+                              ? const Icon(Icons.lock_outline_rounded, size: 42, color: AppColors.primaryDark)
+                              : creature.imageUrl.trim().isNotEmpty
                               ? Image.network(
                                   creature.imageUrl,
                                   fit: BoxFit.cover,
@@ -817,7 +823,8 @@ class _MapScreenState extends State<MapScreen>
                               : (creature.imageAsset.trim().isNotEmpty
                                     ? Image.asset(
                                         creature.imageAsset,
-                                        fit: BoxFit.cover,
+                                        cacheWidth: 420,
+                                        fit: BoxFit.contain,
                                         errorBuilder: (_, _, _) =>
                                             _buildEmptyMascotSlot(),
                                       )
@@ -896,7 +903,7 @@ class _MapScreenState extends State<MapScreen>
                         child: Text(
                           reached
                               ? 'Within 50 m of ${creature.eligibleLocation}'
-                              : 'Get within 50 m of ${creature.eligibleLocation} to collect.',
+                              : 'Visit ${creature.eligibleLocation} within 50 m or earn this icon with a matching approved post.',
                           style: GoogleFonts.fredoka(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -1378,16 +1385,10 @@ class _MapScreenState extends State<MapScreen>
           ),
 
           // Notification Bell
-          GestureDetector(
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('No new cultural notifications'),
-                  backgroundColor: AppColors.primary,
-                  duration: Duration(seconds: 1),
-                ),
-              );
-            },
+          NotificationBell(
+            onProfile: widget.onNavigateTab == null
+                ? null
+                : () => widget.onNavigateTab!(4),
             child: Container(
               width: 34,
               height: 34,
@@ -1699,14 +1700,11 @@ class _MapScreenState extends State<MapScreen>
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: const BoxDecoration(
-              color: Color(0xFF2E856E),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.check, size: 12, color: Colors.white),
-          ),
+          if (_canCollect(creature) && creature.imageAsset.isNotEmpty)
+            Image.asset(creature.imageAsset, width: 32, height: 32,
+                cacheWidth: 128, fit: BoxFit.contain, semanticLabel: creature.name)
+          else
+            const Icon(Icons.pets_rounded, size: 18, color: AppColors.primaryDark),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
