@@ -5,13 +5,24 @@ import 'package:http/http.dart' as http;
 import '../core/models/discovery_model.dart';
 
 class PlacePhoto {
-  const PlacePhoto(this.path, this.file, this.author, this.license);
+  const PlacePhoto(
+    this.path,
+    this.file,
+    this.author,
+    this.license, {
+    this.webSource,
+  });
+  final String? webSource;
   final String path;
   final String file;
   final String author;
   final String license;
-  Uri get source =>
-      Uri.https('commons.wikimedia.org', '/wiki/${file.replaceAll(' ', '_')}');
+  Uri get source => webSource != null
+      ? Uri.parse(webSource!)
+      : Uri.https(
+          'commons.wikimedia.org',
+          '/wiki/${file.replaceAll(' ', '_')}',
+        );
 }
 
 class PlacePhotos {
@@ -20,19 +31,121 @@ class PlacePhotos {
   static final shared = PlacePhotos();
   final _cache = <String, ({DateTime until, Future<PlacePhoto?> request})>{};
 
-  // Licensed examples for dishes whose card titles combine several subjects.
   static const examples = {
+    'Johor Art Gallery (Galeri Seni Johor)': PlacePhoto(
+      'assets/recommendations/johor_gallery.jpg',
+      'Johor Art Gallery (Galeri Seni Johor)',
+      '',
+      '',
+      webSource: 'https://gyppotravelreviews.wordpress.com/2018/12/02/johor-art-gallery-johor-bahru/',
+    ),
+    'Johor Bahru Chinese Heritage Museum': PlacePhoto(
+      'assets/recommendations/johor_museum.jpg',
+      'Johor Bahru Chinese Heritage Museum',
+      '',
+      '',
+      webSource: 'https://cdn.prod.website-files.com/64c4be5d67694090d91bc447/69a97dca995b391a3c31f20f_DSC00341%E3%80%821.jpg',
+    ),
+    'Kukup Floating Seafood Village': PlacePhoto(
+      'assets/recommendations/johor_kukup.jpg',
+      'Kukup Floating Seafood Village',
+      '',
+      '',
+      webSource: 'https://in.pinterest.com/pin/kukup-fishing-village-johor--458030224577142605/',
+    ),
+    'Kota Johor Lama Fort': PlacePhoto(
+      'assets/recommendations/johor_fort.jpg',
+      'Kota Johor Lama Fort',
+      '',
+      '',
+      webSource:
+          'https://sg.trip.com/moments/detail/johor-lama-1453397-131514420/',
+    ),
+    'Tomb of Sultan Mahmud Mangkat Dijulang': PlacePhoto(
+      'assets/recommendations/johor_tomb.jpg',
+      'Tomb of Sultan Mahmud Mangkat Dijulang',
+      '',
+      '',
+      webSource: 'https://artmelayu.blogspot.com/2012/02/masjid-sebelah-makam-sultan-mahmud.html',
+    ),
+    'Sultan Ibrahim Jamek Mosque, Muar': PlacePhoto(
+      'assets/recommendations/johor_mosque.jpg',
+      'Sultan Ibrahim Jamek Mosque, Muar',
+      '',
+      '',
+      webSource: 'https://www.tripadvisor.it/Attraction_Review-g670112-d20200176-Reviews-Masjid_Jamek_Sultan_Ibrahim-Muar_Muar_District_Johor.html',
+    ),
+    'Batu Pahat Dataran Penggaram': PlacePhoto(
+      'assets/recommendations/johor_penggaram.jpg',
+      'Batu Pahat Dataran Penggaram',
+      '',
+      '',
+      webSource: 'https://www.tripadvisor.com/Attractions-g670113-Activities-Batu_Pahat_Batu_Pahat_District_Johor.html',
+    ),
+    'Jalan Dhoby Heritage Murals': PlacePhoto(
+      'assets/recommendations/johor_dhoby.jpg',
+      'Jalan Dhoby Heritage Murals',
+      '',
+      '',
+      webSource: 'https://x.com/ezadhfizy_/status/1651096285456236545',
+    ),
+    'Muar Old Town Murals': PlacePhoto(
+      'assets/recommendations/johor_muar_murals.jpg',
+      'Muar Old Town Murals',
+      '',
+      '',
+      webSource: 'https://www.tripadvisor.at/Attraction_Review-g670112-d20010576-Reviews-Muar_Cultural_Walk-Muar_Muar_District_Johor.html',
+    ),
+    'Muar Furniture & Woodcraft Centres': PlacePhoto(
+      'assets/recommendations/johor_furniture.jpg',
+      'Muar Furniture & Woodcraft Centres',
+      '',
+      '',
+      webSource: 'https://www.channelnewsasia.com/asia/malaysia-johor-furniture-exporters-united-states-tariffs-5061786',
+    ),
+    'Zoo Johor': PlacePhoto(
+      'assets/recommendations/johor_zoo.jpg',
+      'Zoo Johor',
+      '',
+      '',
+      webSource:
+          'https://kr.trip.com/moments/detail/johor-bahru-1377-135545594/',
+    ),
+    'Tanjung Piai National Park': PlacePhoto(
+      'assets/recommendations/johor_piai.jpg',
+      'Tanjung Piai National Park',
+      '',
+      '',
+      webSource: 'https://www.libur.com.my/lokasi-wajib-dilawati-pencinta-alam-sekitar-negeri-johor-indahnya/',
+    ),
+    'Kota Tinggi Waterfalls': PlacePhoto(
+      'assets/recommendations/johor_falls.jpg',
+      'Kota Tinggi Waterfalls',
+      '',
+      '',
+      webSource: 'https://travelingmanjoe.blogspot.com/2018/09/kota-tinggi-waterfalls.html',
+    ),
+    'Danga Bay Waterfront': PlacePhoto(
+      'assets/recommendations/johor_danga.jpg',
+      'Danga Bay Waterfront',
+      '',
+      '',
+      webSource:
+          'https://www.trip.com/moments/detail/johor-bahru-1377-124369099/',
+    ),
     'Muar Mee Bandung & Otak-Otak': PlacePhoto(
-      'assets/recommendations/mee_bandung.jpg',
-      'File:Mee bandung in Muar.jpg',
-      'Gavinsaw',
-      'CC BY-SA 4.0',
+      'assets/recommendations/johor_muar_mee.jpg',
+      'Muar Mee Bandung & Otak-Otak',
+      '',
+      '',
+      webSource: 'https://myresipi.com/resepi-mee-bandung-muar/',
     ),
     'Pontian Wantan Mee': PlacePhoto(
-      'assets/recommendations/wantan_mee.jpg',
-      'File:Char siew wan tan noodle.JPG',
-      'Brownc',
-      'CC BY-SA 3.0',
+      'assets/recommendations/johor_pontian.jpg',
+      'Pontian Wantan Mee',
+      '',
+      '',
+      webSource: 'https://johorkaki.blogspot.com/2012/04/sin-kee-wanton-mee-in-pontian.html',
     ),
   };
 

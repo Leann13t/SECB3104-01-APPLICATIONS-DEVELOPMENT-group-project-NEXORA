@@ -15,6 +15,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/models/creature_model.dart';
 import '../../core/models/discovery_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/chat_overlay.dart';
+import '../../services/place_photos.dart';
+import '../home/recommendation_photo.dart';
 import '../../viewmodels/app_data.dart';
 import '../../core/widgets/notification_bell.dart';
 import '../../services/hunt_location.dart';
@@ -45,6 +48,8 @@ class _MapScreenState extends State<MapScreen>
 
   CulturalCategory? _selectedCategory;
   Discovery? _selectedDiscovery;
+  ValueChanged<bool>? _previewListener;
+  bool _previewVisible = false;
   String _searchQuery = '';
   PlaceHit? _searchHit;
   int _searchToken = 0;
@@ -165,6 +170,7 @@ class _MapScreenState extends State<MapScreen>
 
   @override
   void dispose() {
+    if (_previewVisible) _previewListener?.call(false);
     WidgetsBinding.instance.removeObserver(this);
     _refresh?.cancel();
     _searchController.dispose();
@@ -1060,10 +1066,16 @@ class _MapScreenState extends State<MapScreen>
   // ---------------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
+    final visible = widget.active && _selectedDiscovery != null;
+    if (visible != _previewVisible) {
+      _previewVisible = visible;
+      _previewListener = ChatOverlay.previewListener(context);
+      _previewListener?.call(visible);
+    }
     final double topInset = MediaQuery.paddingOf(context).top;
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
     final double navBarClearance =
-        74.0 + (bottomInset > 8.0 ? bottomInset : 8.0) + 8.0;
+        math.max(90.0, bottomInset + 10.0);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -2193,29 +2205,21 @@ class _MapScreenState extends State<MapScreen>
   // Empty Photo Slot Helper for Discovery Card (Empty image link slot)
   // ---------------------------------------------------------------------------
   Widget _buildEmptyPhotoSlot(Discovery discovery) {
-    return Container(
+    final placeholder = ColoredBox(
       color: const Color(0xFFF7F2EC),
       child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.add_photo_alternate_outlined,
-              size: 26,
-              color: Color(0xFF8C7E75),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              'Insert Image',
-              style: GoogleFonts.fredoka(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF8C7E75),
-              ),
-            ),
-          ],
-        ),
+        child: Icon(discovery.category.icon,
+            size: 30, color: discovery.category.textColor),
       ),
+    );
+    if (!discovery.isApproved || discovery.userId != null ||
+        !PlacePhotos.examples.containsKey(discovery.title.trim())) {
+      return placeholder;
+    }
+    return RecommendationPhoto(
+      item: discovery,
+      compact: true,
+      placeholder: placeholder,
     );
   }
 
