@@ -26,6 +26,7 @@ class _LoginPageState extends State<LoginPage> {
   StreamSubscription<AuthState>? _authSubscription;
   bool _obscurePassword = true;
   bool _awaitingGoogle = false;
+  bool _isNewUser = false;
 
   @override
   void initState() {
@@ -55,9 +56,14 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  void _goToHome() {
+  void _goToHome({bool isNewUser = false}) {
     if (!mounted) return;
-    Navigator.pushNamedAndRemoveUntil(context, '/main', (route) => false);
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      '/main',
+      (route) => false,
+      arguments: isNewUser,
+    );
   }
 
   void _showSnack(String message) {
@@ -80,7 +86,7 @@ class _LoginPageState extends State<LoginPage> {
     );
     if (ok && mounted) {
       _showSnack('Welcome back, Explorer!');
-      _goToHome();
+      _goToHome(isNewUser: _isNewUser);
     }
   }
 
@@ -104,6 +110,7 @@ class _LoginPageState extends State<LoginPage> {
     if (registeredEmail is String && mounted) {
       _emailController.text = registeredEmail;
       _passwordController.clear();
+      _isNewUser = true;
     }
   }
 

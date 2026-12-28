@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../settings_screen.dart';
 
 import '../../core/models/discovery_model.dart';
+import '../../core/models/progress_model.dart';
 import '../../core/theme/app_colors.dart';
 import '../../services/auth_service.dart';
 
@@ -421,57 +424,62 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final userEmail =
-        Supabase.instance.client.auth.currentUser?.email ??
-        'explorer@loraguide.my';
+        appData.profile.profile?.email ?? 'Log in to save your progress';
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.only(bottom: 110),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 12),
+        child: RefreshIndicator(
+          color: AppColors.primary,
+          onRefresh: appData.refresh,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            padding: const EdgeInsets.only(bottom: 110),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 12),
 
-                // 1. Top Header with Settings & Log out
-                _buildHeader(),
+                  // 1. Top Header with Settings & Log out
+                  _buildHeader(),
 
-                const SizedBox(height: 16),
+                  const SizedBox(height: 16),
 
-                // 2. Profile Card with Avatar Toggle
-                _buildProfileCard(userEmail),
+                  // 2. Profile Card with Avatar Toggle
+                  _buildProfileCard(userEmail),
 
-                const SizedBox(height: 18),
+                  const SizedBox(height: 18),
 
-                // 3. Quick Stats Metric Cards (3 Cards Row)
-                _buildStatsRow(),
+                  // 3. Quick Stats Metric Cards (3 Cards Row)
+                  _buildStatsRow(),
 
-                const SizedBox(height: 22),
+                  const SizedBox(height: 22),
 
-                // 4. Contributor Badges Section
-                _buildContributorBadgesSection(),
+                  // 4. Contributor Badges Section
+                  _buildContributorBadgesSection(),
 
-                const SizedBox(height: 22),
+                  const SizedBox(height: 22),
 
-                // 5. My Contributions Feed (Tabs & List)
-                _buildContributionsSection(),
+                  // 5. My Contributions Feed (Tabs & List)
+                  _buildContributionsSection(),
 
-                const SizedBox(height: 22),
+                  const SizedBox(height: 22),
 
-                // 6. About Project & Group Info
-                _buildProjectInfoCard(),
+                  // 6. Saved (bookmarked) gems
+                  _buildSavedSection(),
 
-                const SizedBox(height: 22),
+                  const SizedBox(height: 22),
 
-                // 7. Logout Button
-                _buildLogoutButton(),
+                  // 7. Logout Button (or Log In for guests)
+                  _buildLogoutButton(),
 
-                const SizedBox(height: 20),
-              ],
+                  const SizedBox(height: 20),
+                ],
+              ),
             ),
           ),
         ),
@@ -591,17 +599,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                       child: ClipOval(
-                        child: Image.asset(
-                          _isGirlAvatar
-                              ? 'assets/icons/girl_avatar.png'
-                              : 'assets/icons/boy_avatar.png',
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const Icon(
-                            Icons.person,
-                            size: 40,
-                            color: AppColors.primary,
-                          ),
-                        ),
+                        child: appData.profile.isSaving
+                            ? const Center(
+                                child: CircularProgressIndicator(
+                                  color: AppColors.primary,
+                                ),
+                              )
+                            : (appData.profile.profile?.hasAvatar ?? false)
+                            ? Image.network(
+                                appData.profile.profile!.avatarUrl!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.person,
+                                  size: 40,
+                                  color: AppColors.primary,
+                                ),
+                              )
+                            : Image.asset(
+                                'assets/icons/girl_avatar.png',
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.person,
+                                  size: 40,
+                                  color: AppColors.primary,
+                                ),
+                              ),
                       ),
                     ),
                     Positioned(
@@ -615,7 +637,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           border: Border.all(color: Colors.white, width: 1.5),
                         ),
                         child: const Icon(
-                          Icons.swap_horiz_rounded,
+                          Icons.photo_camera_rounded,
                           size: 12,
                           color: Colors.white,
                         ),
@@ -657,6 +679,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         color: AppColors.secondaryText,
                       ),
                     ),
+                    if ((appData.profile.profile?.bio ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        appData.profile.profile!.bio!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.nunito(
+                          fontSize: 12,
+                          color: AppColors.darkBrown,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -674,7 +708,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          '⭐ Sarawak Cultural Scout • Lv. 3',
+                          '⭐ ${_progress.rankTitle} • Lv. ${_progress.level}',
                           style: GoogleFonts.fredoka(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w700,
@@ -699,7 +733,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Level 3 Progression',
+                    'Level ${_progress.level} Progression',
                     style: GoogleFonts.fredoka(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -707,7 +741,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                   Text(
-                    '350 / 500 XP (70%)',
+                    '${_progress.xpIntoLevel} / ${ExplorerProgress.xpPerLevel} XP '
+                    '(${(_progress.levelProgress * 100).round()}%)',
                     style: GoogleFonts.fredoka(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
@@ -728,7 +763,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   borderRadius: BorderRadius.circular(6),
                   child: FractionallySizedBox(
                     alignment: Alignment.centerLeft,
-                    widthFactor: 0.70,
+                    widthFactor: _progress.levelProgress,
                     child: Container(
                       decoration: const BoxDecoration(
                         gradient: LinearGradient(
@@ -753,16 +788,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Row(
       children: [
         _buildStatCard(
-          icon: Icons.location_on_rounded,
-          count: '6',
-          label: 'Gems Visited',
+          icon: Icons.bookmark_rounded,
+          count: '${_progress.savedCount}',
+          label: 'Saved',
           bg: const Color(0xFFD8F2FF),
           border: const Color(0xFF78B9CB),
         ),
         const SizedBox(width: 8),
         _buildStatCard(
           icon: Icons.pets_rounded,
-          count: '3',
+          count: '${_progress.creaturesCollected}',
           label: 'Creatures',
           bg: const Color(0xFFFFE0ED),
           border: const Color(0xFFD98BA8),
@@ -770,7 +805,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(width: 8),
         _buildStatCard(
           icon: Icons.edit_note_rounded,
-          count: '3',
+          count: '${_progress.sharedCount}',
           label: 'Shared',
           bg: const Color(0xFFFFF0D1),
           border: const Color(0xFFE2C46E),
@@ -830,6 +865,45 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // ---------------------------------------------------------------------------
   // 4. Contributor Badges Section
   // ---------------------------------------------------------------------------
+  
+String? _badgeImagePath(String name) {
+  switch (name) {
+    case 'Heritage Scout':
+      return 'assets/images/heritage_icon.png';
+    case 'Street Foodie':
+      return 'assets/images/food_icon.png';
+    case 'Mural Hunter':
+      return 'assets/images/artwork_icon.png';
+    case 'Craft Apprentice':
+      return 'assets/images/craft_icon.png';
+    default:
+      return null;
+  }
+}
+
+
+Widget _buildBadgeIcon(Map<String, dynamic> badge) {
+  final name = badge['name'] as String;
+  final imagePath = _badgeImagePath(name);
+
+  if (imagePath != null) {
+    return Image.asset(
+      imagePath,
+      width: 42,
+      height: 42,
+      fit: BoxFit.contain,
+    );
+  }
+
+  return Icon(
+    badge['icon'] as IconData,
+    size: 36,
+    color: badge['status'] == 'Unlocked'
+        ? AppColors.primary
+        : const Color(0xFF9E9E9E),
+  );
+}
+
   Widget _buildContributorBadgesSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -852,7 +926,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
             Text(
-              '3 / 5 Unlocked',
+              '${_progress.unlockedBadgeCount} / ${_badges.length} Unlocked',
               style: GoogleFonts.fredoka(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -863,29 +937,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         const SizedBox(height: 10),
         SizedBox(
-          height: 116,
+          height: 252,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             itemCount: _badges.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            separatorBuilder: (_, _) => const SizedBox(width: 14),
             itemBuilder: (context, index) {
               final badge = _badges[index];
               final isUnlocked = badge['status'] == 'Unlocked';
+              final status = badge['status'] as String;
+              final inProgress = status.startsWith('In');
+              final match = RegExp(r'\((\d+)/(\d+)\)').firstMatch(status);
+              final current = int.tryParse(match?.group(1) ?? '') ?? 0;
+              final goal = int.tryParse(match?.group(2) ?? '') ?? 1;
+              final progress = (current / goal).clamp(0.0, 1.0);
+              final accent = isUnlocked
+                  ? const Color(0xFFC79D43)
+                  : inProgress
+                      ? const Color(0xFF4C9AC5)
+                      : const Color(0xFF9B9188);
 
               return GestureDetector(
                 onTap: () => _showBadgeDetails(badge),
                 child: Container(
-                  width: 104,
+                  width: 166,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: isUnlocked ? (badge['bg'] as Color) : Colors.white,
-                    borderRadius: BorderRadius.circular(18),
+                    color: isUnlocked
+                        ? const Color(0xFFFFF8E8)
+                        : inProgress
+                            ? const Color(0xFFF7FBFD)
+                            : const Color(0xFFFAF9F6),
+                    borderRadius: BorderRadius.circular(20),
                     border: Border.all(
                       color: isUnlocked
-                          ? (badge['border'] as Color)
-                          : const Color(0xFFD6CBC3),
-                      width: 1.8,
+                          ? const Color(0xFFD6BD7B)
+                          : const Color(0xFFD8D3CB),
+                      width: 1.4,
                     ),
                     boxShadow: [
                       BoxShadow(
@@ -900,21 +989,63 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        badge['icon'] as IconData,
-                        size: 28,
-                        color: isUnlocked
-                            ? AppColors.primary
-                            : Colors.black.withValues(alpha: 0.35),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isUnlocked
+                              ? const Color(0xFFFFE9B0)
+                              : inProgress
+                                  ? const Color(0xFFDDF1FC)
+                                  : const Color(0xFFEAE7E2),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: accent.withValues(alpha: .4),
+                          ),
+                        ),
+                        child: Text(
+                          isUnlocked
+                              ? '✦ COMPLETED'
+                              : inProgress
+                                  ? '◴ IN PROGRESS'
+                                  : '♙ HAVEN’T EXPLORED',
+                          style: GoogleFonts.nunito(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                            color: accent,
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 7),
+                      Container(
+                        width: 104,
+                        height: 104,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isUnlocked
+                              ? const Color(0xFFFFF0C8)
+                              : Colors.white.withValues(alpha: .8),
+                          border: Border.all(
+                            color: accent.withValues(alpha: .38),
+                            width: 3,
+                          ),
+                        ),
+                        child: Opacity(
+                          opacity: isUnlocked ? 1 : inProgress ? .9 : .56,
+                          child: _buildBadgeIcon(badge),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       Text(
                         badge['name'] as String,
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.fredoka(
-                          fontSize: 11.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: isUnlocked
                               ? AppColors.darkBrown
@@ -923,13 +1054,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        isUnlocked ? 'Unlocked ✓' : 'In Progress',
+                        isUnlocked
+                            ? 'Unlocked ✓'
+                            : inProgress
+                            ? 'In Progress'
+                            : 'Haven’t Explored',
                         style: GoogleFonts.nunito(
-                          fontSize: 9.5,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           color: isUnlocked
                               ? const Color(0xFF2E856E)
-                              : AppColors.secondaryText,
+                              : accent,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 6,
+                          backgroundColor: const Color(0xFFE5E1DB),
+                          valueColor: AlwaysStoppedAnimation<Color>(accent),
                         ),
                       ),
                     ],
@@ -947,6 +1092,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // 5. My Contributions Section
   // ---------------------------------------------------------------------------
   Widget _buildContributionsSection() {
+    final mine = appData.discoveries.mine;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -968,7 +1114,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                '3 Shared',
+                '${mine.length} Shared',
                 style: GoogleFonts.fredoka(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
@@ -981,97 +1127,146 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         const SizedBox(height: 10),
 
-        // Submissions List
-        ..._mySubmissions.map((sub) {
-          final isApproved = sub['status'] == 'Approved';
-          final category = sub['category'] as CulturalCategory;
+        if (mine.isEmpty)
+          _buildEmptyCard(
+            icon: Icons.add_location_alt_rounded,
+            message: _isSignedIn
+                ? 'You have not shared any gems yet.'
+                : 'Log in to share cultural gems.',
+            actionLabel: _isSignedIn ? 'Add a discovery' : 'Log In',
+            onAction: _isSignedIn
+                ? () => widget.onNavigateTab?.call(3)
+                : () => Navigator.pushNamed(context, '/login'),
+          ),
 
-          return Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.darkBrown, width: 1.6),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0xFFD6CBC3),
-                  offset: Offset(0, 3),
-                  blurRadius: 0,
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: category.color,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.darkBrown, width: 1.4),
+        // Submissions List (tap for Edit / Delete)
+        ...mine.map((discovery) {
+          final isApproved = discovery.isApproved;
+          final isRejected = discovery.isRejected;
+          final category = discovery.category;
+
+          return GestureDetector(
+            onTap: () => _showContributionActions(discovery),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.darkBrown, width: 1.6),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0xFFD6CBC3),
+                    offset: Offset(0, 3),
+                    blurRadius: 0,
                   ),
-                  child: Center(
-                    child: Icon(
-                      category.icon,
-                      size: 22,
-                      color: category.textColor,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        sub['title'] as String,
-                        style: GoogleFonts.fredoka(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.darkBrown,
-                        ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: category.color,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.darkBrown,
+                        width: 1.4,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${sub['location']} • ${sub['date']}',
-                        style: GoogleFonts.nunito(
-                          fontSize: 11.5,
-                          color: AppColors.secondaryText,
-                        ),
+                    ),
+                    child: Center(
+                      child: Icon(
+                        category.icon,
+                        size: 22,
+                        color: category.textColor,
                       ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isApproved
-                        ? const Color(0xFFD4F6E6)
-                        : const Color(0xFFFFF0D1),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isApproved
-                          ? const Color(0xFF2E856E)
-                          : const Color(0xFFE2C46E),
-                      width: 1,
                     ),
                   ),
-                  child: Text(
-                    isApproved ? 'Approved ✓' : 'In Review ⏳',
-                    style: GoogleFonts.fredoka(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: isApproved
-                          ? const Color(0xFF2E856E)
-                          : const Color(0xFF7A6014),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          discovery.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.fredoka(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.darkBrown,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${discovery.location} • '
+                          '${_timeAgo(discovery.createdAt)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.nunito(
+                            fontSize: 11.5,
+                            color: AppColors.secondaryText,
+                          ),
+                        ),
+                        if (isApproved)
+                          Text(
+                            '+${ExplorerProgress.xpPerApprovedDiscovery} XP',
+                            style: GoogleFonts.fredoka(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isApproved
+                          ? const Color(0xFFD4F6E6)
+                          : isRejected
+                          ? const Color(0xFFFBE3DF)
+                          : const Color(0xFFFFF0D1),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: isApproved
+                            ? const Color(0xFF2E856E)
+                            : isRejected
+                            ? const Color(0xFFB4483A)
+                            : const Color(0xFFE2C46E),
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      isApproved
+                          ? 'Approved ✓'
+                          : isRejected
+                          ? 'Rejected ✕'
+                          : 'In Review ⏳',
+                      style: GoogleFonts.fredoka(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: isApproved
+                            ? const Color(0xFF2E856E)
+                            : isRejected
+                            ? const Color(0xFFB4483A)
+                            : const Color(0xFF7A6014),
+                      ),
+                    ),
+                  ),
+                  const Icon(
+                    Icons.more_vert_rounded,
+                    size: 18,
+                    color: AppColors.secondaryText,
+                  ),
+                ],
+              ),
             ),
           );
         }),
@@ -1080,51 +1275,113 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // 6. Project & Group Info
+  // Saved (bookmarked) gems
   // ---------------------------------------------------------------------------
-  Widget _buildProjectInfoCard() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFBF6EF),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFD6CBC3), width: 1.5),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
+  Widget _buildSavedSection() {
+    final saved = appData.discoveries.saved;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Saved Gems',
+              style: GoogleFonts.fredoka(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.darkBrown,
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Icon(
+              Icons.bookmark_rounded,
+              size: 16,
+              color: AppColors.coral,
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (saved.isEmpty)
+          _buildEmptyCard(
+            icon: Icons.bookmark_border_rounded,
+            message: 'Tap the bookmark on a gem in the Map to save it here.',
+            actionLabel: 'Open Map',
+            onAction: () => widget.onNavigateTab?.call(1),
+          ),
+        ...saved.map(
+          (discovery) => Container(
+            margin: const EdgeInsets.only(bottom: 8),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.darkBrown, width: 1.2),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFD6CBC3), width: 1.4),
             ),
-            child: const Text('🎓', style: TextStyle(fontSize: 20)),
+            child: ListTile(
+              dense: true,
+              leading: Icon(
+                discovery.category.icon,
+                color: discovery.category.textColor,
+              ),
+              title: Text(
+                discovery.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.fredoka(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                discovery.location,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.nunito(fontSize: 11.5),
+              ),
+              trailing: IconButton(
+                tooltip: 'Remove bookmark',
+                icon: const Icon(Icons.bookmark_remove_rounded),
+                color: AppColors.coral,
+                onPressed: () => appData.discoveries.toggleSaved(discovery),
+              ),
+            ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'LoraGuide • Group NEXORA',
-                  style: GoogleFonts.fredoka(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.darkBrown,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'SECB3104 Applications Development\nLocation-based cultural discovery for local food, heritage, murals and crafts in Sarawak.',
-                  style: GoogleFonts.nunito(
-                    fontSize: 11,
-                    height: 1.35,
-                    color: AppColors.secondaryText,
-                  ),
-                ),
-              ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmptyCard({
+    required IconData icon,
+    required String message,
+    required String actionLabel,
+    required VoidCallback onAction,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFD6CBC3), width: 1.5),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: AppColors.primary, size: 26),
+          const SizedBox(height: 6),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.nunito(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.secondaryText,
+            ),
+          ),
+          TextButton(
+            onPressed: onAction,
+            child: Text(
+              actionLabel,
+              style: GoogleFonts.fredoka(
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
             ),
           ),
         ],
@@ -1136,6 +1393,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // 7. Logout Button
   // ---------------------------------------------------------------------------
   Widget _buildLogoutButton() {
+    if (!_isSignedIn) {
+      return SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: ElevatedButton.icon(
+          onPressed: () => Navigator.pushNamed(context, '/login'),
+          icon: const Icon(Icons.login_rounded),
+          label: Text(
+            'Log In or Sign Up',
+            style: GoogleFonts.fredoka(fontWeight: FontWeight.w700),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+        ),
+      );
+    }
     return GestureDetector(
       onTap: _handleSignOut,
       child: Container(

@@ -8,7 +8,9 @@ import 'upload/upload_screen.dart';
 import 'profile/profile_screen.dart';
 
 class MainNavigation extends StatefulWidget {
-  const MainNavigation({super.key});
+  const MainNavigation({super.key, this.isNewUser = false});
+
+  final bool isNewUser;
 
   @override
   State<MainNavigation> createState() => _MainNavigationState();
@@ -26,16 +28,25 @@ class _MainNavigationState extends State<MainNavigation> {
   @override
   Widget build(BuildContext context) {
     final screens = [
-      HomeScreen(onNavigateTab: _onSelectTab),
-      MapScreen(onNavigateTab: _onSelectTab),
-      HuntScreen(onNavigateTab: _onSelectTab),
-      UploadScreen(onSubmissionSuccess: () => _onSelectTab(4)),
+      HomeScreen(onNavigateTab: _onSelectTab, isNewUser: widget.isNewUser),
+      MapScreen(active: _currentIndex == 1, onNavigateTab: _onSelectTab),
+      TickerMode(
+        enabled: _currentIndex == 2,
+        child: UploadScreen(onSubmissionSuccess: () => _onSelectTab(4)),
+      ),
+      HuntScreen(active: _currentIndex == 3, onNavigateTab: _onSelectTab),
       ProfileScreen(onNavigateTab: _onSelectTab),
     ];
 
     return Scaffold(
       extendBody: true, // Allows body content to scroll behind floating nav bar
-      body: IndexedStack(index: _currentIndex, children: screens),
+      body: SizedBox.expand(
+        child: IndexedStack(
+          index: _currentIndex,
+          sizing: StackFit.expand,
+          children: screens,
+        ),
+      ),
       bottomNavigationBar: SafeArea(
         top: false,
         minimum: const EdgeInsets.only(bottom: 8),
@@ -54,11 +65,6 @@ class _MainNavigationState extends State<MainNavigation> {
         borderRadius: BorderRadius.circular(33),
         border: Border.all(color: const Color(0xFF5A4D47), width: 1.8),
         boxShadow: const [
-          BoxShadow(
-            color: Color(0x1E000000),
-            offset: Offset(0, 6),
-            blurRadius: 16,
-          ),
           BoxShadow(
             color: Color(0xFFD6CBC3),
             offset: Offset(0, 4),
@@ -85,17 +91,17 @@ class _MainNavigationState extends State<MainNavigation> {
           ),
           _buildNavItem(
             index: 2,
-            label: 'Hunt',
-            iconPath: 'assets/icons/hunt_icon.png',
-            activeHighlightColor: const Color(0xFFFFE0ED),
-            activeBorderColor: const Color(0xFFD98BA8),
-          ),
-          _buildNavItem(
-            index: 3,
             label: 'Add',
             iconPath: 'assets/icons/add_icon.png',
             activeHighlightColor: const Color(0xFFD8F2FF),
             activeBorderColor: const Color(0xFF78B9CB),
+          ),
+          _buildNavItem(
+            index: 3,
+            label: 'Hunt',
+            iconPath: 'assets/icons/hunt_icon.png',
+            activeHighlightColor: const Color(0xFFFFE0ED),
+            activeBorderColor: const Color(0xFFD98BA8),
           ),
           _buildNavItem(
             index: 4,
@@ -180,9 +186,9 @@ class _MainNavigationState extends State<MainNavigation> {
       case 1:
         return Icons.map_rounded;
       case 2:
-        return Icons.catching_pokemon;
-      case 3:
         return Icons.add_circle_outline_rounded;
+      case 3:
+        return Icons.catching_pokemon;
       case 4:
       default:
         return Icons.person_rounded;

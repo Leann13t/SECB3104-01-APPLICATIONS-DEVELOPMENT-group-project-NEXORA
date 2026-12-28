@@ -1,94 +1,107 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../../core/models/discovery_model.dart';
 import '../../core/models/creature_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../services/auth_service.dart';
+import '../../viewmodels/app_data.dart';
+import '../../core/widgets/notification_bell.dart';
+import 'recommendation_photo.dart';
 
 class HomeScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
+  final bool isNewUser;
 
-  const HomeScreen({super.key, this.onNavigateTab});
+  const HomeScreen({super.key, this.onNavigateTab, this.isNewUser = false});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with AppDataListener {
   final TextEditingController _searchController = TextEditingController();
   CulturalCategory? _selectedCategory;
 
-  // Placeholder discoveries (clearly marked sample data)
-  final List<Discovery> _allDiscoveries = Discovery.placeholderDiscoveries;
-  final List<CulturalCreature> _creatures =
-      CulturalCreature.placeholderCreatures;
+  // Approved community discoveries and this user's Hunt collection,
+  // loaded from Supabase and shared with the other tabs.
+  List<Discovery> get _allDiscoveries => appData.discoveries.feed;
+  List<CulturalCreature> get _creatures => appData.collection.creatures;
 
   @override
   void dispose() {
+    _spotlightController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
   List<Discovery> get _filteredDiscoveries {
-    if (_selectedCategory == null) return _allDiscoveries;
-    return _allDiscoveries
-        .where((d) => d.category == _selectedCategory)
-        .toList();
+    final query = _searchController.text.trim().toLowerCase();
+    return _allDiscoveries.where((d) {
+      final matchesCategory =
+          _selectedCategory == null || d.category == _selectedCategory;
+      return matchesCategory && d.matchesSearch(query);
+    }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
     final int collectedCount = _creatures.where((c) => c.isCollected).length;
     final int totalCreatures = _creatures.length;
+    final user = AuthService().currentUser;
+    final userName = _getDisplayName(user);
+    final discoveries = appData.discoveries;
+    final filtering =
+        _selectedCategory != null || _searchController.text.trim().isNotEmpty;
+    final sections = filtering
+        ? {'Search Results': _filteredDiscoveries}
+        : {
+            'Based on Recent Searches': discoveries.recentSearches,
+            'Recent Uploads': discoveries.recentUploads,
+            'Recommended for You': discoveries.recommendations,
+          };
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.only(
-            bottom: 100,
-          ), // Space for floating bottom nav
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 12),
-
-              // 1. Top Header with Greeting & Avatar / Notification
-              _buildHeader(context),
-
-              const SizedBox(height: 16),
-
-              // 2. Search Bar
-              _buildSearchBar(),
-
-              const SizedBox(height: 20),
-
-              // 3. Category Shortcuts (Food, Heritage, Murals, Crafts, Other)
-              _buildCategoryShortcuts(),
-
-              const SizedBox(height: 22),
-
-              // 4. Explore Cultural Map Banner
-              _buildExploreMapBanner(context),
-
-              const SizedBox(height: 22),
-
-              // 5. Cultural Hunt Progress Teaser
-              _buildCulturalHuntTeaser(context, collectedCount, totalCreatures),
-
-              const SizedBox(height: 24),
-
-              // 6. Featured Hidden Gems (Horizontal Scroll Cards)
-              _buildFeaturedSection(context),
-
-              const SizedBox(height: 26),
-
-              // 7. Recently Added Discoveries (Horizontal / Grid Feed)
-              _buildRecentlyAddedSection(context),
-
-              const SizedBox(height: 16),
-            ],
+        child: RefreshIndicator(
+          color: AppColors.primaryTeal,
+          onRefresh: appData.refresh,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            padding: const EdgeInsets.only(
+              bottom: 100,
+            ), // Space for floating bottom nav
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 12),
+                _buildHeader(context),
+                const SizedBox(height: 14),
+                if (user != null)
+                  _buildGreetingCard(userName)
+                else
+                  _buildGuestGreeting(userName),
+                const SizedBox(height: 16),
+                _buildSearchBar(),
+                const SizedBox(height: 18),
+                _buildCategoryShortcuts(),
+                const SizedBox(height: 18),
+                _buildSpotlightSection(collectedCount, totalCreatures),
+                const SizedBox(height: 24),
+                if (sections.values.every((items) => items.isEmpty))
+                  _buildFeedPlaceholder(),
+                for (final section in sections.entries)
+                  if (section.value.isNotEmpty) ...[
+                    _buildCardSection(section.key, section.value),
+                    const SizedBox(height: 24),
+                  ],
+                const SizedBox(height: 20),
+              ],
+            ),
           ),
         ),
       ),
@@ -98,47 +111,34 @@ class _HomeScreenState extends State<HomeScreen> {
   // ---------------------------------------------------------------------------
   // 1. Header Section
   // ---------------------------------------------------------------------------
+  String _getDisplayName(User? user) {
+    for (final key in ['username', 'full_name', 'name']) {
+      final value = user?.userMetadata?[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+
+    final emailName = user?.email?.split('@').first.trim();
+    return emailName == null || emailName.isEmpty ? 'Explorer' : emailName;
+  }
+
   Widget _buildHeader(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // App Title, Mascot Icon & Greeting
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'LoraGuide',
-                      style: GoogleFonts.fredoka(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.darkBrown,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Small cartoon location-pin mascot badge
-                    Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: AppColors.lightMint,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AppColors.primaryTeal,
-                          width: 1.6,
-                        ),
-                      ),
-                      child: const Center(
-                        child: Icon(Icons.location_on_rounded, size: 15),
-                      ),
-                    ),
-                  ],
+                Text(
+                  'LoraGuide',
+                  style: GoogleFonts.fredoka(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkBrown,
+                    letterSpacing: -0.3,
+                  ),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -152,22 +152,12 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
-
-          // Actions: Notification bell & profile avatar
           Row(
             children: [
-              // Notification Bell
-              GestureDetector(
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Notifications: 2 new Sarawak cultural spots verified!',
-                      ),
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
-                },
+              NotificationBell(
+                onProfile: widget.onNavigateTab == null
+                    ? null
+                    : () => widget.onNavigateTab!(4),
                 child: Container(
                   width: 40,
                   height: 40,
@@ -223,20 +213,139 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   child: ClipOval(
-                    child: Image.asset(
-                      'assets/icons/girl_avatar.png',
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const Icon(
-                        Icons.person_rounded,
-                        color: AppColors.darkBrown,
-                      ),
-                    ),
+                    child: (appData.profile.profile?.hasAvatar ?? false)
+                        ? Image.network(
+                            appData.profile.profile!.avatarUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.person_rounded,
+                              color: AppColors.darkBrown,
+                            ),
+                          )
+                        : Image.asset(
+                            'assets/icons/girl_avatar.png',
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.person_rounded,
+                              color: AppColors.darkBrown,
+                            ),
+                          ),
                   ),
                 ),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildGreetingCard(String userName) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        height: 150,
+        decoration: BoxDecoration(
+          image: const DecorationImage(
+            image: AssetImage('assets/images/homepage_welcome.jpeg'),
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+          ),
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: AppColors.border, width: 1.5),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x40532D17),
+              offset: Offset(0, 6),
+              blurRadius: 12,
+            ),
+            BoxShadow(
+              color: Color(0x38784C2B),
+              offset: Offset(0, 3),
+              blurRadius: 2,
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0x00FFF7E8),
+                      Color(0x33FFF7E8),
+                      Color(0xD9FFF7E8),
+                      Color(0xF2FFF7E8),
+                    ],
+                    stops: [0.23, 0.31, 0.41, 1],
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                  ),
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FractionallySizedBox(
+                widthFactor: 0.64,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        widget.isNewUser ? 'Hello,' : 'Welcome back,',
+                        style: GoogleFonts.fredoka(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.darkBrown,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        userName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.fredoka(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryDark,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Discover culture. Explore the world.',
+                        maxLines: 2,
+                        style: GoogleFonts.nunito(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF563F34),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGuestGreeting(String userName) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Text(
+        'Hello, $userName',
+        style: GoogleFonts.fredoka(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: AppColors.darkBrown,
+        ),
       ),
     );
   }
@@ -248,11 +357,11 @@ class _HomeScreenState extends State<HomeScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Container(
-        height: 50,
+        height: 54,
         decoration: BoxDecoration(
           color: AppColors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.primaryTeal, width: 1.8),
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: AppColors.primaryTeal, width: 1.5),
           boxShadow: const [
             BoxShadow(
               color: Color(0xFFE4DAD0),
@@ -273,6 +382,12 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(
               child: TextField(
                 controller: _searchController,
+                onChanged: (value) {
+                  setState(() {});
+                  appData.discoveries.recordSearch(value);
+                },
+                onSubmitted: (value) =>
+                    appData.discoveries.recordSearch(value, submitted: true),
                 style: GoogleFonts.nunito(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -313,7 +428,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Category Shortcuts (Food, Heritage, Murals, Crafts, Other)
+  // 3. Category Shortcuts
   // ---------------------------------------------------------------------------
   Widget _buildCategoryShortcuts() {
     return Padding(
@@ -325,9 +440,9 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'What will you discover?',
+                'Explore categories',
                 style: GoogleFonts.fredoka(
-                  fontSize: 19,
+                  fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: AppColors.darkBrown,
                 ),
@@ -347,13 +462,19 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: CulturalCategory.values.map((category) {
-              final bool isSelected = _selectedCategory == category;
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+          SizedBox(
+            height: 112,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: CulturalCategory.values.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) {
+                final category = CulturalCategory.values[index];
+                final isSelected = _selectedCategory == category;
+                final imagePath = _categoryImagePath(category);
+                return SizedBox(
+                  width: 82,
                   child: GestureDetector(
                     onTap: () {
                       setState(() {
@@ -364,39 +485,45 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         AnimatedContainer(
                           duration: const Duration(milliseconds: 180),
-                          height: 64,
+                          height: 78,
+                          width: 82,
                           decoration: BoxDecoration(
                             color: category.color,
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(20),
                             border: Border.all(
                               color: isSelected
                                   ? AppColors.primaryTeal
-                                  : AppColors.cardOutline,
-                              width: isSelected ? 2.2 : 1.6,
+                                  : category.borderColor,
+                              width: isSelected ? 2.2 : 1.3,
                             ),
                             boxShadow: [
                               BoxShadow(
                                 color: isSelected
                                     ? AppColors.primaryTeal
-                                    : AppColors.cardShadow,
+                                    : AppColors.cardShadow.withValues(
+                                        alpha: 0.7,
+                                      ),
                                 offset: const Offset(0, 3),
                                 blurRadius: 0,
                               ),
                             ],
                           ),
-                          child: Center(
-                            child: Icon(
-                              category.icon,
-                              size: 28,
-                              color: category.textColor,
-                            ),
-                          ),
+                          child: imagePath == null
+                              ? const SizedBox.expand()
+                              : Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Image.asset(
+                                    imagePath,
+                                    fit: BoxFit.contain,
+                                    excludeFromSemantics: true,
+                                  ),
+                                ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 7),
                         Text(
                           category.label,
                           style: GoogleFonts.fredoka(
-                            fontSize: 13,
+                            fontSize: 13.5,
                             fontWeight: isSelected
                                 ? FontWeight.w700
                                 : FontWeight.w600,
@@ -408,290 +535,446 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   ),
-                ),
-              );
-            }).toList(),
+                );
+              },
+            ),
           ),
         ],
       ),
     );
   }
 
+  String? _categoryImagePath(CulturalCategory category) {
+    switch (category) {
+      case CulturalCategory.food:
+        return 'assets/images/food_icon.png';
+      case CulturalCategory.heritage:
+        return 'assets/images/heritage_icon.png';
+      case CulturalCategory.murals:
+        return 'assets/images/artwork_icon.png';
+      case CulturalCategory.crafts:
+        return 'assets/images/craft_icon.png';
+      case CulturalCategory.other:
+        return 'assets/images/other_icon.png';
+    }
+  }
+
   // ---------------------------------------------------------------------------
-  // 4. Explore Cultural Map Banner
+  // 4. Destination Spotlight & Journey Cards
   // ---------------------------------------------------------------------------
-  Widget _buildExploreMapBanner(BuildContext context) {
+  // Each slide: English name, name in the local script, a region label,
+  // a short tagline, and how to crop the illustration (some have white
+  // margins baked in, so they are zoomed slightly).
+  static const _spotlights = [
+    (
+      label: 'Italy',
+      native: 'Italia',
+      region: 'Southern Europe',
+      tagline: 'Piazzas · Frescoes · Old bridges',
+      asset: 'italy',
+      scale: 1.02,
+      align: Alignment.center,
+    ),
+    (
+      label: 'Japan',
+      native: '日本',
+      region: 'East Asia',
+      tagline: 'Temples · Sakura · Mount Fuji',
+      asset: 'japan',
+      scale: 1.04,
+      align: Alignment(0, -0.48),
+    ),
+    (
+      label: 'Morocco',
+      native: 'المغرب',
+      region: 'North Africa',
+      tagline: 'Zellige · Riads · Medina gates',
+      asset: 'morocco',
+      scale: 1.16,
+      align: Alignment.center,
+    ),
+    (
+      label: 'Great Wall',
+      native: '长城',
+      region: 'China',
+      tagline: 'Watchtowers · Lanterns · Ramparts',
+      asset: 'great_wall_china',
+      scale: 1.14,
+      align: Alignment.center,
+    ),
+  ];
+  final _spotlightController = PageController();
+  int _spotlightIndex = 0;
+
+  // Same fonts as the rest of the app: Fredoka for names and titles, and
+  // small, spaced-out Nunito capitals for labels.
+  static const Color _ink = Color(0xFF2B211C);
+  static const List<Shadow> _softTextShadow = [
+    Shadow(color: Color(0x73000000), blurRadius: 10, offset: Offset(0, 1)),
+  ];
+
+  static TextStyle _display(
+    double size,
+    Color color, {
+    FontWeight weight = FontWeight.w700,
+  }) => GoogleFonts.fredoka(
+    fontSize: size,
+    height: 1.05,
+    fontWeight: weight,
+    color: color,
+  );
+
+  static TextStyle _label(double size, Color color) => GoogleFonts.nunito(
+    fontSize: size,
+    height: 1.1,
+    fontWeight: FontWeight.w800,
+    letterSpacing: size * 0.12,
+    color: color,
+  );
+
+  /// White-framed, softly shadowed card shared by the banner and the
+  /// journey cards below it.
+  BoxDecoration _postcard({Color? color, Gradient? gradient}) => BoxDecoration(
+    color: color,
+    gradient: gradient,
+    borderRadius: BorderRadius.circular(22),
+    border: Border.all(color: Colors.white, width: 2),
+    boxShadow: const [
+      BoxShadow(color: Color(0x2E5A4033), blurRadius: 14, offset: Offset(0, 6)),
+    ],
+  );
+
+  Widget _buildSpotlightSection(int huntFound, int huntTotal) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.cardOutline, width: 1.8),
-          boxShadow: const [
-            BoxShadow(
-              color: AppColors.cardShadow,
-              offset: Offset(0, 5),
-              blurRadius: 0,
-            ),
-          ],
-        ),
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.map_rounded, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Explore Cultural Map',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.fredoka(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.darkBrown,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.lightMint,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: AppColors.primaryTeal,
-                      width: 1.2,
-                    ),
-                  ),
-                  child: Text(
-                    'Interactive',
-                    style: GoogleFonts.nunito(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryTeal,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // Mini Map preview visual
-            Container(
-              height: 110,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: const Color(0xFFDFF5E7),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.cardOutline, width: 1.4),
-              ),
-              child: Stack(
-                children: [
-                  // Stylized road canvas
-                  CustomPaint(
-                    size: Size.infinite,
-                    painter: _MiniMapRoadPainter(),
-                  ),
-                  // Cultural landmarks icons
-                  const Positioned(
-                    left: 30,
-                    top: 18,
-                    child: Icon(Icons.home_rounded, size: 18),
-                  ),
-                  const Positioned(
-                    right: 35,
-                    top: 22,
-                    child: Icon(Icons.account_balance_rounded, size: 20),
-                  ),
-                  const Positioned(
-                    left: 80,
-                    bottom: 16,
-                    child: Icon(Icons.restaurant_rounded, size: 18),
-                  ),
-                  const Positioned(
-                    right: 80,
-                    bottom: 20,
-                    child: Icon(Icons.palette_rounded, size: 18),
-                  ),
-
-                  // Central Smiling Pin Mascot
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: AppColors.coral,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0xFF9E4B3E),
-                          width: 1.6,
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x30000000),
-                            blurRadius: 6,
-                            offset: Offset(0, 3),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: AspectRatio(
+            aspectRatio: 470 / 304,
+            child: FittedBox(
+              child: SizedBox(
+                width: 470,
+                height: 304,
+                child: Column(
+                  children: [
+                    _buildSpotlightBanner(),
+                    const SizedBox(height: 10),
+                    _buildAddDiscoveryCard(),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 78,
+                      child: Row(
+                        children: [
+                          Expanded(child: _buildQuickActionCard(hunt: false)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _buildQuickActionCard(
+                              hunt: true,
+                              huntFound: huntFound,
+                              huntTotal: huntTotal,
+                            ),
                           ),
                         ],
                       ),
-                      child: const Icon(Icons.location_on_rounded, size: 20),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Explore Map Action Button
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: ElevatedButton(
-                onPressed: () {
-                  if (widget.onNavigateTab != null) {
-                    widget.onNavigateTab!(1); // Switch to Map tab
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.coral,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(
-                      color: Color(0xFF9E4B3E),
-                      width: 1.8,
-                    ),
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Explore Map →',
-                      style: GoogleFonts.fredoka(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
                     ),
                   ],
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 5. Cultural Hunt Progress Teaser
-  // ---------------------------------------------------------------------------
-  Widget _buildCulturalHuntTeaser(
-    BuildContext context,
-    int collected,
-    int total,
-  ) {
-    final double progress = total > 0 ? (collected / total) : 0.0;
+  void _selectSpotlight(int index) {
+    _spotlightController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+  }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: GestureDetector(
-        onTap: () {
-          if (widget.onNavigateTab != null) {
-            widget.onNavigateTab!(2); // Switch to Hunt tab
-          }
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            color: AppColors.lavender,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.cardOutline, width: 1.6),
-            boxShadow: const [
-              BoxShadow(
-                color: AppColors.cardShadow,
-                offset: Offset(0, 3),
-                blurRadius: 0,
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              // Creature Icon Badge
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.cardOutline, width: 1.4),
-                ),
-                child: const Center(
-                  child: Text('🦜', style: TextStyle(fontSize: 22)),
-                ),
-              ),
-              const SizedBox(width: 12),
-
-              // Title and Progress Bar
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildSpotlightBanner() {
+    return Container(
+      height: 148,
+      clipBehavior: Clip.antiAlias,
+      decoration: _postcard(color: const Color(0xFFF3E9DC)),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PageView.builder(
+            controller: _spotlightController,
+            itemCount: _spotlights.length,
+            onPageChanged: (index) => setState(() => _spotlightIndex = index),
+            itemBuilder: (context, index) {
+              final spot = _spotlights[index];
+              return GestureDetector(
+                onTap: () => _selectSpotlight((index + 1) % _spotlights.length),
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Cultural Hunt Progress',
+                    Transform.scale(
+                      scale: spot.scale,
+                      child: Image.asset(
+                        'assets/spotlight/${spot.asset}_spotlight.png',
+                        fit: BoxFit.cover,
+                        alignment: spot.align,
+                      ),
+                    ),
+                    // Dark wash towards the bottom left so the white type
+                    // stays readable on the bright watercolours.
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topRight,
+                          end: Alignment.bottomLeft,
+                          colors: [
+                            Color(0x00160E09),
+                            Color(0x12160E09),
+                            Color(0x8C160E09),
+                            Color(0xD1160E09),
+                          ],
+                          stops: [0, 0.38, 0.72, 1],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 16,
+                      top: 13,
+                      child: _glassTag(spot.region.toUpperCase()),
+                    ),
+                    Positioned(
+                      left: 20,
+                      right: 110,
+                      bottom: 18,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  spot.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _display(
+                                    34,
+                                    Colors.white,
+                                  ).copyWith(shadows: _softTextShadow),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                spot.native,
+                                style: _display(
+                                  17,
+                                  const Color(0xE6FFFFFF),
+                                  weight: FontWeight.w400,
+                                ).copyWith(shadows: _softTextShadow),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          Text(
+                            spot.tagline.toUpperCase(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.fredoka(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.darkBrown,
+                            style: _label(
+                              10.5,
+                              const Color(0xEBFFFFFF),
+                            ).copyWith(shadows: _softTextShadow),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          // Page indicator: the current slide is a longer white pill.
+          Positioned(
+            right: 12,
+            bottom: 10,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0x8C160E09),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: const Color(0x66FFFFFF)),
+              ),
+              child: Row(
+                children: List.generate(_spotlights.length, (index) {
+                  final selected = index == _spotlightIndex;
+                  return Semantics(
+                    label: _spotlights[index].label,
+                    button: true,
+                    selected: selected,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _selectSpotlight(index),
+                      child: SizedBox(
+                        width: selected ? 30 : 16,
+                        height: 22,
+                        child: Center(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 250),
+                            width: selected ? 20 : 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? Colors.white
+                                  : const Color(0xA6FFFFFF),
+                              borderRadius: BorderRadius.circular(3),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '$collected / $total Found',
-                          style: GoogleFonts.nunito(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primaryTeal,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 7,
-                        backgroundColor: AppColors.white,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppColors.primaryTeal,
-                        ),
+                  );
+                }),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Small smoked-glass label, e.g. the region on the banner.
+  Widget _glassTag(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0x4D160E09),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0x80FFFFFF)),
+      ),
+      child: Text(text, style: _label(9.5, Colors.white)),
+    );
+  }
+
+  /// Illustration in a white round frame (the art has a white background).
+  Widget _medallion(String asset, double size, {double zoom = 1}) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFF3E6D3), width: 2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2E000000),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipOval(
+        child: Transform.scale(
+          scale: zoom,
+          child: Image.asset(asset, fit: BoxFit.contain),
+        ),
+      ),
+    );
+  }
+
+  /// Round outlined "›" button used on the journey cards.
+  Widget _roundChevron() {
+    return Container(
+      width: 24,
+      height: 24,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0x99FFFFFF),
+        border: Border.all(color: AppColors.darkBrown, width: 1.2),
+      ),
+      child: const Icon(
+        Icons.chevron_right_rounded,
+        size: 18,
+        color: AppColors.darkBrown,
+      ),
+    );
+  }
+
+  /// Invites the user to share a place; opens the Add tab.
+  Widget _buildAddDiscoveryCard() {
+    const purple = Color(0xFF7E57A8);
+    return Semantics(
+      button: true,
+      label: 'Add a cultural discovery',
+      child: GestureDetector(
+        onTap: () => widget.onNavigateTab?.call(2),
+        child: Container(
+          height: 58,
+          padding: const EdgeInsets.fromLTRB(8, 5, 12, 5),
+          // Soft lavender panel with a purple outline.
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFFEEE1F7), Color(0xFFFFFBF5), Color(0xFFEEE1F7)],
+            ),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: const Color(0xFFB598D4), width: 1.5),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x2E5A4033),
+                blurRadius: 14,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFFD9C7EC), width: 2),
+                ),
+                child: const Icon(
+                  Icons.add_location_alt_rounded,
+                  size: 22,
+                  color: purple,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('SHARE A GEM', style: _label(9, purple)),
+                    const SizedBox(height: 1),
+                    Text(
+                      'Add a Cultural Discovery',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _display(16, AppColors.darkBrown),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'Pin food, heritage, murals or crafts for every explorer.',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.nunito(
+                        fontSize: 10.5,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.secondaryText,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.darkBrown,
-                size: 22,
-              ),
+              const SizedBox(width: 10),
+              _roundChevron(),
             ],
           ),
         ),
@@ -699,12 +982,88 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 6. Featured Hidden Gems
-  // ---------------------------------------------------------------------------
-  Widget _buildFeaturedSection(BuildContext context) {
-    final gems = _filteredDiscoveries.take(4).toList();
+  Widget _buildQuickActionCard({
+    required bool hunt,
+    int huntFound = 0,
+    int huntTotal = 0,
+  }) {
+    final title = hunt ? 'Begin Your Hunt' : 'Explore Map';
+    return Semantics(
+      button: true,
+      label: title,
+      child: GestureDetector(
+        onTap: () => widget.onNavigateTab?.call(hunt ? 3 : 1),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          decoration: _postcard(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: hunt
+                  // Warm apricot, like the Morocco courtyard.
+                  ? const [Color(0xFFFCE7CF), Color(0xFFF7D6CC)]
+                  // Sky to sage, like the Italian riverside.
+                  : const [Color(0xFFDCEEF6), Color(0xFFE3F1DE)],
+            ),
+          ),
+          child: Row(
+            children: [
+              _medallion(
+                hunt
+                    ? 'assets/icons/begin_hunt.png'
+                    : 'assets/icons/explore_map.png',
+                50,
+                zoom: hunt ? 1.12 : 1.3,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      hunt ? 'ADVENTURE' : 'NEARBY',
+                      style: _label(
+                        8.5,
+                        hunt
+                            ? const Color(0xFFB0532C)
+                            : const Color(0xFF2E7D73),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    // Shrinks to fit next to the arrow if needed.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(title, style: _display(15, _ink)),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      hunt
+                          ? 'Collect treasures\n$huntFound / $huntTotal found'
+                          : 'Find cultural spots around you.',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.nunito(
+                        fontSize: 10,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF5E514A),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              _roundChevron(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
+  Widget _buildCardSection(String heading, List<Discovery> gems) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -712,12 +1071,14 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Text(
-                'Featured Hidden Gems',
-                style: GoogleFonts.fredoka(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.darkBrown,
+              Flexible(
+                child: Text(
+                  heading,
+                  style: GoogleFonts.fredoka(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkBrown,
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
@@ -726,87 +1087,129 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          height: 232,
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            itemCount: gems.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 14),
-            itemBuilder: (context, index) {
-              final gem = gems[index];
-              return _buildDiscoveryCard(context, gem);
-            },
+        if (gems.isEmpty)
+          _buildFeedPlaceholder()
+        else
+          SizedBox(
+            height: 232,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: gems.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final gem = gems[index];
+                return _buildDiscoveryCard(context, gem,
+                    recommended: heading == 'Recommended for You');
+              },
+            ),
           ),
-        ),
       ],
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 7. Recently Added Discoveries
-  // ---------------------------------------------------------------------------
-  Widget _buildRecentlyAddedSection(BuildContext context) {
-    final recent = _filteredDiscoveries.reversed.take(4).toList();
+  /// Shown instead of a card row while loading, on error, or when there is
+  /// nothing to show yet.
+  Widget _buildFeedPlaceholder() {
+    final discoveries = appData.discoveries;
+    final bool filtering =
+        _selectedCategory != null || _searchController.text.trim().isNotEmpty;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Recently Added',
-                style: GoogleFonts.fredoka(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.darkBrown,
-                ),
-              ),
-              GestureDetector(
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Showing all community discoveries'),
-                    ),
-                  );
-                },
-                child: Text(
-                  'View All',
-                  style: GoogleFonts.fredoka(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primaryTeal,
-                  ),
-                ),
-              ),
-            ],
+    final Widget content;
+    if (discoveries.isLoading && discoveries.feed.isEmpty) {
+      content = const Center(
+        child: CircularProgressIndicator(color: AppColors.primaryTeal),
+      );
+    } else {
+      final String message = discoveries.loadError != null
+          ? discoveries.loadError!
+          : filtering
+          ? 'No gems match your search or filter.'
+          : 'No hidden gems yet. Be the first to share one!';
+      content = Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            discoveries.loadError != null
+                ? Icons.cloud_off_rounded
+                : Icons.travel_explore_rounded,
+            size: 30,
+            color: AppColors.primaryTeal,
           ),
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 232,
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            itemCount: recent.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 14),
-            itemBuilder: (context, index) {
-              final gem = recent[index];
-              return _buildDiscoveryCard(context, gem);
-            },
+          const SizedBox(height: 8),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.nunito(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppColors.secondaryText,
+            ),
           ),
-        ),
-      ],
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: discoveries.loadError != null
+                ? appData.refresh
+                : filtering
+                ? () => setState(() {
+                    _selectedCategory = null;
+                    _searchController.clear();
+                  })
+                : () => widget.onNavigateTab?.call(3),
+            child: Text(
+              discoveries.loadError != null
+                  ? 'Try again'
+                  : filtering
+                  ? 'Clear search'
+                  : 'Add a discovery',
+              style: GoogleFonts.fredoka(
+                fontWeight: FontWeight.w700,
+                color: AppColors.primaryTeal,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Container(
+      height: 150,
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.cardOutline, width: 1.6),
+      ),
+      child: content,
     );
   }
 
   // Discovery Card component
-  Widget _buildDiscoveryCard(BuildContext context, Discovery item) {
+  Widget _buildDiscoveryCard(BuildContext context, Discovery item, {required bool recommended}) {
+    final categoryImagePath = _categoryImagePath(item.category);
+    final placeholder = Center(
+      child: categoryImagePath == null
+          ? Icon(
+              item.category.icon,
+              color: item.category.borderColor,
+              size: 38,
+              semanticLabel: item.category.label,
+            )
+          : Padding(
+              padding: const EdgeInsets.all(22),
+              child: Image.asset(
+                categoryImagePath,
+                fit: BoxFit.contain,
+                semanticLabel: item.category.label,
+              ),
+            ),
+    );
+    final fallback = recommended && item.isApproved
+        ? RecommendationPhoto(item: item, placeholder: placeholder)
+        : placeholder;
     return GestureDetector(
       onTap: () {
         _showDiscoveryDetailSheet(context, item);
@@ -846,9 +1249,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     ? Image.network(
                         item.imageUrl,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox.expand(),
+                        errorBuilder: (_, _, _) => fallback,
                       )
-                    : const SizedBox.expand(),
+                    : fallback,
               ),
             ),
 
@@ -1065,42 +1468,4 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     );
   }
-}
-
-class _MiniMapRoadPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final roadPaint = Paint()
-      ..color = const Color(0xFFFFF7ED)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 20
-      ..strokeCap = StrokeCap.round;
-
-    final roadBorder = Paint()
-      ..color = const Color(0xFFD6CBC3)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 23
-      ..strokeCap = StrokeCap.round;
-
-    final path = Path()
-      ..moveTo(0, size.height * 0.45)
-      ..quadraticBezierTo(
-        size.width * 0.35,
-        size.height * 0.3,
-        size.width * 0.5,
-        size.height * 0.55,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.7,
-        size.height * 0.8,
-        size.width,
-        size.height * 0.65,
-      );
-
-    canvas.drawPath(path, roadBorder);
-    canvas.drawPath(path, roadPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

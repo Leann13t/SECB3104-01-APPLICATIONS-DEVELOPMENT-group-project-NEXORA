@@ -65,7 +65,12 @@ class _RegisterPageState extends State<RegisterPage> {
             duration: Duration(seconds: 2),
           ),
         );
-        Navigator.pushNamedAndRemoveUntil(context, '/main', (route) => false);
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          '/main',
+          (route) => false,
+          arguments: true,
+        );
       case SignUpOutcome.needsEmailConfirmation:
         await _showConfirmEmailDialog(email);
         if (mounted) Navigator.pop(context, email);
@@ -186,7 +191,7 @@ class _RegisterPageState extends State<RegisterPage> {
                       const SizedBox(height: 4),
 
                       Text(
-                        'Join the hunt for Sarawak cultural gems',
+                        'Discover cultural gems around the world',
                         textAlign: TextAlign.center,
                         style: GoogleFonts.nunito(
                           color: AppColors.secondaryText,

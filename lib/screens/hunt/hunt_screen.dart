@@ -1,74 +1,166 @@
+import 'dart:async';
+
+import 'package:geolocator/geolocator.dart';
+
+import '../../services/hunt_location.dart';
+import '../../services/hunt_countries.dart';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/models/creature_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../viewmodels/app_data.dart';
 
 class HuntScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
 
-  const HuntScreen({super.key, this.onNavigateTab});
+  final bool active;
+
+  const HuntScreen({super.key, this.active = true, this.onNavigateTab});
 
   @override
   State<HuntScreen> createState() => _HuntScreenState();
 }
 
-class _HuntScreenState extends State<HuntScreen> {
+class _HuntScreenState extends State<HuntScreen> with AppDataListener {
   // 0: Collected, 1: Locked, 2: All
-  int _activeFilterIndex = 0;
-  bool _isLoadingFromSupabase = false;
+  int _activeFilterIndex = 2;
+  static const _automatic = 'auto';
+  static const _world = 'world';
+  String _choice = _automatic;
+  String? _liveCountry;
+  bool _checkedLocation = false;
+  String? get _country => _choice == _automatic
+      ? _liveCountry
+      : _choice == _world
+      ? null
+      : _choice;
+  final _countries =
+      CulturalCreature.curatedGlobalCreatures
+          .map((c) => c.country)
+          .toSet()
+          .toList()
+        ..sort();
 
-  late List<CulturalCreature> _creatures;
+  Position? _fix;
+  Timer? _timer;
+  int _generation = 0;
+
+  bool _revealed(CulturalCreature creature) =>
+      creature.isCollected ||
+      HuntLocation.nearest(_fix, appData.collection.isCollected)?.id ==
+          creature.id;
 
   @override
   void initState() {
     super.initState();
-    _creatures = List.from(CulturalCreature.curatedGlobalCreatures);
-    _syncUserCollectionFromSupabase();
+    if (widget.active) _refreshHunt();
   }
 
-  Future<void> _syncUserCollectionFromSupabase() async {
-    setState(() => _isLoadingFromSupabase = true);
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      if (user != null) {
-        final response = await Supabase.instance.client
-            .from('user_collectibles')
-            .select('collectible_id, collected_at')
-            .eq('user_id', user.id);
-
-        if (response.isNotEmpty && mounted) {
-          final Map<String, DateTime> collectedMap = {};
-          for (final row in response) {
-            final id = row['collectible_id']?.toString() ?? '';
-            final date =
-                DateTime.tryParse(row['collected_at']?.toString() ?? '') ??
-                DateTime.now();
-            collectedMap[id] = date;
-          }
-
-          setState(() {
-            _creatures = _creatures.map((c) {
-              if (collectedMap.containsKey(c.id)) {
-                return c.copyWith(
-                  isCollected: true,
-                  collectedAt: collectedMap[c.id],
-                );
-              }
-              return c;
-            }).toList();
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('Hunt Supabase collection sync note: $e');
-    } finally {
-      if (mounted) {
-        setState(() => _isLoadingFromSupabase = false);
-      }
+  @override
+  void didUpdateWidget(HuntScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active == oldWidget.active) return;
+    _generation++;
+    _timer?.cancel();
+    _timer = null;
+    _fix = null;
+    if (widget.active) {
+      _choice = _automatic;
+      _activeFilterIndex = 2;
+      _checkedLocation = false;
+      _liveCountry = null;
+      _refreshHunt();
     }
   }
+
+  Future<void> _refreshHunt() async {
+    final generation = _generation;
+    Position? fix;
+    try {
+      if (await Geolocator.isLocationServiceEnabled()) {
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied &&
+            _timer == null &&
+            mounted &&
+            generation == _generation) {
+          permission = await Geolocator.requestPermission();
+        }
+        if (permission == LocationPermission.always ||
+            permission == LocationPermission.whileInUse) {
+          fix = await HuntLocation.read();
+        }
+      }
+    } catch (_) {
+      // Keep the global catalogue available without GPS.
+    }
+    if (!mounted || generation != _generation) return;
+    String? country;
+    if (fix != null) {
+      try {
+        country = await HuntCountries.at(fix.latitude, fix.longitude);
+      } catch (error) {
+        debugPrint('Country lookup unavailable: $error');
+      }
+    }
+    if (!mounted || generation != _generation) return;
+    setState(() {
+      _fix = fix;
+      _checkedLocation = true;
+      if (fix != null) _liveCountry = country;
+    });
+    _timer = Timer(const Duration(seconds: 15), _refreshHunt);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  List<CulturalCreature> get _creatures {
+    if (_choice == _automatic && !_checkedLocation) return const [];
+    return appData.collection.creatures
+        .where((c) => _country == null || c.country == _country)
+        .toList();
+  }
+
+  Widget _countryMenu() {
+    final autoLabel = _liveCountry != null
+        ? 'Current country: $_liveCountry'
+        : !_checkedLocation
+        ? 'Finding your country...'
+        : _fix == null
+        ? 'GPS unavailable - Worldwide'
+        : 'No local hunts - Worldwide';
+    return DropdownButtonFormField<String>(
+      key: ValueKey(_choice),
+      initialValue: _choice,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Hunt country',
+        prefixIcon: Icon(Icons.public, color: AppColors.primaryDark),
+        filled: true,
+        fillColor: Colors.white,
+      ),
+      items: [
+        DropdownMenuItem(
+          value: _automatic,
+          child: Text(autoLabel, overflow: TextOverflow.ellipsis),
+        ),
+        const DropdownMenuItem(value: _world, child: Text('All countries')),
+        for (final country in _countries)
+          DropdownMenuItem(value: country, child: Text(country)),
+      ],
+      onChanged: (value) => setState(() {
+        _choice = value ?? _automatic;
+        _activeFilterIndex = 2;
+      }),
+    );
+  }
+
+  bool get _isLoadingFromSupabase => appData.collection.isLoading;
 
   List<CulturalCreature> get _filteredCreatures {
     switch (_activeFilterIndex) {
@@ -87,10 +179,9 @@ class _HuntScreenState extends State<HuntScreen> {
     final totalCount = _creatures.length;
     final progressPercent = totalCount > 0 ? collectedCount / totalCount : 0.0;
 
-    // Featured legendary creature (Image 2: Lucky Maneki Cat)
-    final featuredCreature = _creatures.firstWhere(
-      (c) => c.rarity == CreatureRarity.legendary,
-      orElse: () => _creatures.first,
+    final featuredCreature = HuntLocation.preview(
+      _fix,
+      appData.collection.isCollected,
     );
 
     return Scaffold(
@@ -111,27 +202,55 @@ class _HuntScreenState extends State<HuntScreen> {
 
                 const SizedBox(height: 14),
 
-                // 2. Collection Trophy Progress Card: "12 / 50 Collected" (Image 2)
-                _buildTrophyProgressCard(
-                  collectedCount,
-                  totalCount,
-                  progressPercent,
+                _countryMenu(),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'Country data: Natural Earth and \u00a9 OpenStreetMap contributors',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: AppColors.secondaryText,
+                    ),
+                  ),
                 ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Collect by visiting a Hunt site or sharing an approved discovery with a matching title.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.secondaryText,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (_choice != _automatic || _checkedLocation) ...[
+                  _buildTrophyProgressCard(
+                    collectedCount,
+                    totalCount,
+                    progressPercent,
+                  ),
 
-                const SizedBox(height: 14),
+                  const SizedBox(height: 14),
 
-                // 3. Filter Toggle: "Collected" (cat icon) vs "Locked" (lock icon) (Image 2)
-                _buildFilterToggle(collectedCount, totalCount),
+                  // 3. Filter Toggle: "Collected" (cat icon) vs "Locked" (lock icon) (Image 2)
+                  _buildFilterToggle(collectedCount, totalCount),
+                ],
 
                 const SizedBox(height: 16),
 
                 // 4. Featured Legendary Banner Card (Image 2)
-                _buildFeaturedLegendaryCard(featuredCreature),
+                if (featuredCreature != null &&
+                    (_country == null ||
+                        featuredCreature.country == _country) &&
+                    _activeFilterIndex != 0)
+                  _buildLocalHuntCard(featuredCreature),
 
                 const SizedBox(height: 18),
 
                 // 5. 2-Column Grid of Collectible Cards (matching Image 2)
-                _buildCreatureGrid(),
+                if (_choice == _automatic && !_checkedLocation)
+                  const Center(child: Text('Finding nearby hunts...'))
+                else
+                  _buildCreatureGrid(),
               ],
             ),
           ),
@@ -319,7 +438,7 @@ class _HuntScreenState extends State<HuntScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // 2. Trophy Progress Card: "12 / 50 Collected" (matching Image 2)
+  // 2. Trophy Progress Card: "<collected> / <total> Collected"
   // ---------------------------------------------------------------------------
   Widget _buildTrophyProgressCard(
     int collectedCount,
@@ -366,16 +485,19 @@ class _HuntScreenState extends State<HuntScreen> {
               ),
               const SizedBox(width: 10),
 
-              // "12 / 50 Collected" text
-              Text(
-                '12 / 50 Collected',
-                style: GoogleFonts.fredoka(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF2E2420),
+              // "<collected> / <total> Collected" text
+              Expanded(
+                child: Text(
+                  '$collectedCount / $totalCount Collected',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.fredoka(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF2E2420),
+                  ),
                 ),
               ),
-              const Spacer(),
               if (_isLoadingFromSupabase)
                 const SizedBox(
                   width: 16,
@@ -397,6 +519,7 @@ class _HuntScreenState extends State<HuntScreen> {
 
           // Rounded Mint-Teal Progress Bar (Image 2)
           Container(
+            width: double.infinity,
             height: 16,
             decoration: BoxDecoration(
               color: const Color(0xFFE8E2DC),
@@ -406,10 +529,11 @@ class _HuntScreenState extends State<HuntScreen> {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: Stack(
+                fit: StackFit.expand,
                 children: [
                   FractionallySizedBox(
                     alignment: Alignment.centerLeft,
-                    widthFactor: 0.24, // 12 / 50
+                    widthFactor: progressPercent.clamp(0.0, 1.0),
                     child: Container(
                       decoration: const BoxDecoration(
                         gradient: LinearGradient(
@@ -430,128 +554,31 @@ class _HuntScreenState extends State<HuntScreen> {
   // ---------------------------------------------------------------------------
   // 3. Filter Toggle: "Collected" (cat icon) vs "Locked" (matching Image 2)
   // ---------------------------------------------------------------------------
-  Widget _buildFilterToggle(int collectedCount, int totalCount) {
-    return Row(
-      children: [
-        // "Collected" Tab (Active green pill with cute cat avatar, Image 2)
-        Expanded(
-          child: GestureDetector(
-            onTap: () => setState(() => _activeFilterIndex = 0),
-            child: Container(
-              height: 44,
-              decoration: BoxDecoration(
-                color: _activeFilterIndex == 0
-                    ? const Color(0xFF4A9188)
-                    : Colors.white,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: const Color(0xFF5A4D47), width: 1.8),
-                boxShadow: _activeFilterIndex == 0
-                    ? const [
-                        BoxShadow(
-                          color: Color(0xFF336E67),
-                          offset: Offset(0, 3),
-                          blurRadius: 0,
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: _activeFilterIndex == 0
-                          ? Colors.white
-                          : const Color(0xFFE8F6F4),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: Icon(
-                        Icons.pets_rounded,
-                        size: 14,
-                        color: _activeFilterIndex == 0
-                            ? const Color(0xFF4A9188)
-                            : const Color(0xFF5A4D47),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Collected',
-                    style: GoogleFonts.fredoka(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: _activeFilterIndex == 0
-                          ? Colors.white
-                          : const Color(0xFF5A4D47),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-
-        // "Locked" Tab (Image 2)
-        Expanded(
-          child: GestureDetector(
-            onTap: () => setState(() => _activeFilterIndex = 1),
-            child: Container(
-              height: 44,
-              decoration: BoxDecoration(
-                color: _activeFilterIndex == 1
-                    ? const Color(0xFF5A4D47)
-                    : Colors.white,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: const Color(0xFF5A4D47), width: 1.8),
-                boxShadow: _activeFilterIndex == 1
-                    ? const [
-                        BoxShadow(
-                          color: Color(0xFF382F2A),
-                          offset: Offset(0, 3),
-                          blurRadius: 0,
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.lock_rounded,
-                    size: 16,
-                    color: _activeFilterIndex == 1
-                        ? Colors.white
-                        : const Color(0xFF5A4D47),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Locked',
-                    style: GoogleFonts.fredoka(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: _activeFilterIndex == 1
-                          ? Colors.white
-                          : const Color(0xFF5A4D47),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+  Widget _buildFilterToggle(int collected, int total) {
+    return SegmentedButton<int>(
+      showSelectedIcon: false,
+      expandedInsets: EdgeInsets.zero,
+      style: SegmentedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        selectedBackgroundColor: AppColors.primaryDark,
+        selectedForegroundColor: Colors.white,
+        backgroundColor: Colors.white,
+        foregroundColor: AppColors.darkBrown,
+      ),
+      segments: [
+        ButtonSegment(value: 2, label: Text('All ($total)')),
+        ButtonSegment(value: 0, label: Text('Collected ($collected)')),
+        ButtonSegment(value: 1, label: Text('Locked (${total - collected})')),
       ],
+      selected: {_activeFilterIndex},
+      onSelectionChanged: (selection) =>
+          setState(() => _activeFilterIndex = selection.single),
     );
   }
 
-  // ---------------------------------------------------------------------------
   // 4. Featured Legendary Banner Card (matching Image 2)
-  // Replaced emoji with empty image link slot ready for user's insert image!
   // ---------------------------------------------------------------------------
-  Widget _buildFeaturedLegendaryCard(CulturalCreature creature) {
+  Widget _buildLocalHuntCard(CulturalCreature creature) {
     return GestureDetector(
       onTap: () => _showCreatureDossier(creature),
       child: Container(
@@ -628,7 +655,7 @@ class _HuntScreenState extends State<HuntScreen> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      'Legendary',
+                      '${creature.huntArea} - ${creature.rarity.label}',
                       style: GoogleFonts.fredoka(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -657,7 +684,10 @@ class _HuntScreenState extends State<HuntScreen> {
               bottom: 12,
               child: Row(
                 children: [
-                  _buildCreatureImageSlot(creature, size: 76),
+                  if (_revealed(creature))
+                    _buildCreatureImageSlot(creature, size: 76)
+                  else
+                    _buildLockedSilhouette(creature),
                   const SizedBox(width: 14),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -751,7 +781,7 @@ class _HuntScreenState extends State<HuntScreen> {
       itemCount: list.length,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        childAspectRatio: 0.86,
+        childAspectRatio: 0.78,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
       ),
@@ -765,6 +795,7 @@ class _HuntScreenState extends State<HuntScreen> {
   // Collectible Card Item (matching Image 2: Cowboy, Bao Bao, Elephant, Owl, Locked)
   Widget _buildCreatureCard(CulturalCreature creature) {
     final isLocked = !creature.isCollected;
+    final revealed = _revealed(creature);
 
     return GestureDetector(
       onTap: () => _showCreatureDossier(creature),
@@ -802,26 +833,46 @@ class _HuntScreenState extends State<HuntScreen> {
               ),
             ),
 
-            // Center Character: Replaced emoji with empty image link slot ready for user image insertion!
+            // Center character: the creature's art, or its dark silhouette
+            // with a lock badge until it is collected.
             Positioned(
               top: 14,
-              child: isLocked
-                  ? Container(
-                      width: 76,
-                      height: 76,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF6B5852), // Dark silhouette color
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.lock_rounded,
-                          size: 30,
-                          color: Colors.white,
-                        ),
-                      ),
-                    )
+              child: !revealed
+                  ? _buildLockedSilhouette(creature, size: 76)
                   : _buildCreatureImageSlot(creature, size: 76),
+            ),
+
+            // Name and title; kept a mystery until the creature is found.
+            Positioned(
+              top: 96,
+              left: 8,
+              right: 8,
+              child: Column(
+                children: [
+                  Text(
+                    creature.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.fredoka(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.darkBrown,
+                    ),
+                  ),
+                  Text(
+                    revealed ? creature.title : creature.huntArea,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.nunito(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.secondaryText,
+                    ),
+                  ),
+                ],
+              ),
             ),
 
             // Country Ribbon Tag (Image 2: "USA", "China", "Thailand", "Greece", etc.)
@@ -859,7 +910,9 @@ class _HuntScreenState extends State<HuntScreen> {
             Positioned(
               bottom: 8,
               child: Text(
-                isLocked ? 'Locked' : creature.rarity.badgeText,
+                isLocked
+                    ? (revealed ? 'In range' : 'Locked')
+                    : creature.rarity.badgeText,
                 style: GoogleFonts.fredoka(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -906,7 +959,7 @@ class _HuntScreenState extends State<HuntScreen> {
             creature.imageUrl,
             width: size,
             height: size,
-            fit: BoxFit.cover,
+            fit: BoxFit.contain,
             errorBuilder: (_, _, _) => _buildEmptyImagePlaceholder(size: size),
           ),
         ),
@@ -930,9 +983,10 @@ class _HuntScreenState extends State<HuntScreen> {
         child: ClipOval(
           child: Image.asset(
             creature.imageAsset,
+            cacheWidth: 300,
             width: size,
             height: size,
-            fit: BoxFit.cover,
+            fit: BoxFit.contain,
             errorBuilder: (_, _, _) => _buildEmptyImagePlaceholder(size: size),
           ),
         ),
@@ -940,6 +994,64 @@ class _HuntScreenState extends State<HuntScreen> {
     } else {
       return _buildEmptyImagePlaceholder(size: size);
     }
+  }
+
+  /// Undiscovered creature: its outline filled in dark brown, so explorers
+  /// can guess what they are hunting for, with a small lock badge.
+  Widget _buildLockedSilhouette(CulturalCreature creature, {double size = 76}) {
+    final hasArt = creature.imageAsset.trim().isNotEmpty;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEDE3D8),
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFF6B5852), width: 1.8),
+            ),
+            child: hasArt
+                ? ClipOval(
+                    child: ColorFiltered(
+                      colorFilter: const ColorFilter.mode(
+                        Color(0xFF6B5852),
+                        BlendMode.srcIn,
+                      ),
+                      child: Image.asset(
+                        creature.imageAsset,
+                        cacheWidth: 300,
+                        fit: BoxFit.contain,
+                        excludeFromSemantics: true,
+                      ),
+                    ),
+                  )
+                : null,
+          ),
+          Positioned(
+            right: -2,
+            bottom: -2,
+            child: Container(
+              width: size * 0.34,
+              height: size * 0.34,
+              decoration: BoxDecoration(
+                color: const Color(0xFF6B5852),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: Icon(
+                Icons.lock_rounded,
+                size: size * 0.18,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildEmptyImagePlaceholder({double size = 76}) {
@@ -1021,7 +1133,9 @@ class _HuntScreenState extends State<HuntScreen> {
                 child: Column(
                   children: [
                     // Character Avatar: Replaced emoji with empty image link slot!
-                    _buildCreatureImageSlot(creature, size: 90),
+                    _revealed(creature)
+                        ? _buildCreatureImageSlot(creature, size: 90)
+                        : _buildLockedSilhouette(creature, size: 90),
                     const SizedBox(height: 12),
 
                     // Name & Country
@@ -1091,7 +1205,9 @@ class _HuntScreenState extends State<HuntScreen> {
                           child: Text(
                             creature.isCollected
                                 ? '✓ Cataloged in Collection'
-                                : 'Locked / Undiscovered',
+                                : _revealed(creature)
+                                ? 'Collect on Map'
+                                : 'Locked',
                             style: GoogleFonts.fredoka(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -1190,7 +1306,7 @@ class _HuntScreenState extends State<HuntScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            creature.eligibleLocation,
+                            '${creature.eligibleLocation}\nCollect within 50 m, or earn this icon through an approved post about ${creature.name}.',
                             style: GoogleFonts.nunito(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,

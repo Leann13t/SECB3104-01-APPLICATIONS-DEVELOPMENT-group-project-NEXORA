@@ -1,22 +1,34 @@
+import 'dart:async';
+import 'package:latlong2/latlong.dart';
+import 'venue_picker.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../../core/models/discovery_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/camera_capture_dialog.dart';
+import '../../viewmodels/app_data.dart';
+import '../../services/story_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 
 class UploadScreen extends StatefulWidget {
   final VoidCallback? onSubmissionSuccess;
 
-  const UploadScreen({super.key, this.onSubmissionSuccess});
+  /// When set, the form edits this discovery instead of creating a new one,
+  /// and pops with the updated discovery after saving.
+  final Discovery? editing;
+
+  const UploadScreen({super.key, this.onSubmissionSuccess, this.editing});
 
   @override
   State<UploadScreen> createState() => _UploadScreenState();
 }
 
-class _UploadScreenState extends State<UploadScreen> {
+class _UploadScreenState extends State<UploadScreen> with AppDataListener {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _locationController = TextEditingController();
@@ -38,6 +50,30 @@ class _UploadScreenState extends State<UploadScreen> {
   // Selected GPS coordinates
   double? _selectedLatitude;
   double? _selectedLongitude;
+  bool _isLocating = false;
+
+  // Edit mode: the post's current photo, and whether the user removed it.
+  String? _existingImageUrl;
+  bool _removeExistingPhoto = false;
+
+  bool get _isEditing => widget.editing != null;
+  bool get _hasPhoto => _pickedImageBytes != null || _existingImageUrl != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.editing;
+    if (d != null) {
+      _titleController.text = d.title;
+      _locationController.text = d.location;
+      _descriptionController.text = d.description;
+      _significanceController.text = d.culturalSignificance ?? '';
+      _selectedCategory = d.category;
+      _selectedLatitude = d.latitude;
+      _selectedLongitude = d.longitude;
+      _existingImageUrl = d.hasCustomImage ? d.imageUrl : null;
+    }
+  }
 
   @override
   void dispose() {
@@ -58,12 +94,16 @@ class _UploadScreenState extends State<UploadScreen> {
     });
 
     try {
-      final XFile? file = await _imagePicker.pickImage(
-        source: source,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 85,
-      );
+      // In a browser, image_picker's "camera" source is only a file chooser,
+      // so open a live camera view instead. Phones use their native camera.
+      final XFile? file = source == ImageSource.camera && kIsWeb
+          ? await CameraCaptureDialog.show(context)
+          : await _imagePicker.pickImage(
+              source: source,
+              maxWidth: 1600,
+              maxHeight: 1600,
+              imageQuality: 85,
+            );
 
       if (file == null) {
         setState(() => _isPickingImage = false);
@@ -112,158 +152,353 @@ class _UploadScreenState extends State<UploadScreen> {
       _pickedImageName = null;
       _pickedImageBytes = null;
       _imageError = null;
+      if (_existingImageUrl != null) {
+        _existingImageUrl = null;
+        _removeExistingPhoto = true;
+      }
     });
   }
 
   // ---------------------------------------------------------------------------
   // GPS Location Pinning
   // ---------------------------------------------------------------------------
-  void _useCurrentGpsLocation() {
+  LatLng? get _venue => _selectedLatitude == null || _selectedLongitude == null
+      ? null : LatLng(_selectedLatitude!, _selectedLongitude!);
+
+  void _setVenue(LatLng point) {
+    final previous = _venue;
+    if (previous != null && _locationController.text ==
+        'Near ${previous.latitude.toStringAsFixed(5)}, ${previous.longitude.toStringAsFixed(5)}') {
+      _locationController.clear();
+    }
     setState(() {
-      _selectedLatitude = 2.2878;
-      _selectedLongitude = 111.8305;
-      _locationController.text =
-          'Sibu Heritage District (2.2878° N, 111.8305° E)';
+      _selectedLatitude = point.latitude;
+      _selectedLongitude = point.longitude;
     });
+  }
+
+  Future<void> _pickVenue() async {
+    final point = await Navigator.push<LatLng>(
+      context, MaterialPageRoute(builder: (_) => VenuePicker(initial: _venue, address: _locationController.text)),
+    );
+    if (mounted && point != null) _setVenue(point);
+  }
+
+  Future<void> _useCurrentGpsLocation() async {
+    if (_isLocating) return;
+    setState(() => _isLocating = true);
+    String? problem;
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        problem = 'Location services are turned off.';
+      } else {
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) {
+          permission = await Geolocator.requestPermission();
+        }
+        if (permission == LocationPermission.denied ||
+            permission == LocationPermission.deniedForever) {
+          problem = 'Location permission was denied.';
+        } else {
+          final position = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 15),
+            ),
+          );
+          if (!mounted) return;
+          _setVenue(LatLng(position.latitude, position.longitude));
+        }
+      }
+    } catch (e) {
+      debugPrint('Upload GPS error: $e');
+      problem = 'Unable to get your location. Please try again.';
+    } finally {
+      if (mounted) setState(() => _isLocating = false);
+    }
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-          'Coordinates pinned: Sibu Heritage District (2.2878° N, 111.8305° E)',
+          problem ??
+              'Location pinned: ${_selectedLatitude!.toStringAsFixed(5)}, '
+                  '${_selectedLongitude!.toStringAsFixed(5)}',
         ),
-        backgroundColor: AppColors.primary,
-        duration: Duration(seconds: 2),
+        backgroundColor: problem == null ? AppColors.primary : AppColors.coral,
+        duration: const Duration(seconds: 2),
       ),
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Simulated AI Cultural Description Assistant
-  // ---------------------------------------------------------------------------
+  StoryDraft get _storyDraft => (
+    title: _titleController.text.trim(),
+    category: _selectedCategory.label,
+    description: _descriptionController.text.trim(),
+    significance: _significanceController.text.trim(),
+  );
+
   Future<void> _triggerAiAssistant() async {
-    setState(() => _isAiEnhancing = true);
-
-    await Future.delayed(const Duration(milliseconds: 1000));
-
-    if (!mounted) return;
-
-    String enhancedDesc;
-    String enhancedSignificance;
-
-    switch (_selectedCategory) {
-      case CulturalCategory.food:
-        enhancedDesc = 'A traditional Foochow culinary delicacy cooked in a smoking wok with hand-pulled rice noodle slurry, fresh river prawns, cuttlefish slices, and fragrant peppered broth.';
-        enhancedSignificance = 'Historically prepared during community festivals in Sibu, representing family unity and riverine Foochow heritage.';
-        break;
-      case CulturalCategory.heritage:
-        enhancedDesc = 'Historical wooden shophouses dating back to early 20th century trade along the Rajang River, showcasing traditional southeastern Chinese timber joinery.';
-        enhancedSignificance = 'Served as the economic and cultural center for early settlers, native river traders, and artisans in Sarawak.';
-        break;
-      case CulturalCategory.murals:
-        enhancedDesc = 'Vibrant community mural celebrating indigenous hornbill lore, native flora, and historic river trade wharf life painted by local Sarawakian artists.';
-        enhancedSignificance = 'Preserves urban folklore and raises youth awareness of regional multicultural heritage.';
-        break;
-      case CulturalCategory.crafts:
-        enhancedDesc = 'Authentic handwoven crafts made from wild rattan and swamp reed (bemban) utilizing indigenous Dayak and Orang Ulu weaving patterns.';
-        enhancedSignificance = 'Reflects multi-generational ancestral knowledge passed down through oral tradition and sustainable forest harvesting.';
-        break;
-      case CulturalCategory.other:
-        enhancedDesc =
-            'A unique cultural discovery representing local traditions, community activities, or cultural practices.';
-        enhancedSignificance =
-            'Highlights the diversity of cultural experiences and traditions within the community.';
-        break;
+    if (_isAiEnhancing || _isSubmitting) return;
+    if (!appData.discoveries.isSignedIn) {
+      _showMessage('Sign in to use the AI Story Assistant.');
+      return;
     }
-
-    setState(() {
-      _isAiEnhancing = false;
-      _aiEnhancedApplied = true;
-      _descriptionController.text = enhancedDesc;
-      _significanceController.text = enhancedSignificance;
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          '✨ AI Assistant added cultural context and historical significance notes.',
+    final draft = _storyDraft;
+    if (draft.description.isEmpty) {
+      _showMessage('Write a few words about the place first.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _isAiEnhancing = true);
+    try {
+      final story = await enhanceStory(draft);
+      if (!mounted || !appData.discoveries.isSignedIn) return;
+      if (!TickerMode.valuesOf(context).enabled ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      if (_storyDraft != draft) {
+        _showMessage('Your draft was kept. Tap the assistant again for a new suggestion.');
+        return;
+      }
+      final apply = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Review AI suggestion'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(story.description),
+              if (story.significance.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                const Text('Cultural significance', style: TextStyle(fontWeight: FontWeight.bold)),
+                Text(story.significance),
+              ],
+              const SizedBox(height: 16),
+              const Text('Check names and facts before sharing. You can still edit the text.'),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Keep original')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Use suggestion')),
+          ],
         ),
-        backgroundColor: AppColors.primary,
-        duration: Duration(seconds: 2),
-      ),
-    );
+      );
+      if (!mounted || apply != true || _storyDraft != draft) return;
+      setState(() {
+        _descriptionController.text = story.description;
+        _significanceController.text = story.significance;
+        _aiEnhancedApplied = true;
+      });
+    } on FunctionException catch (error) {
+      if (!mounted) return;
+      _showMessage(switch (error.status) {
+        401 => 'Sign in again to use the assistant.',
+        400 || 413 => 'Shorten your draft to 3,000 characters per field.',
+        429 => 'The assistant is busy. Try again later.',
+        502 => 'Gemini could not return a usable suggestion. Try again.',
+        504 => 'The assistant timed out. Your draft is saved on this screen.',
+        _ => 'The assistant is unavailable. Your draft is unchanged.',
+      });
+    } on TimeoutException {
+      if (mounted) _showMessage('Request timed out. Your draft is unchanged.');
+    } catch (_) {
+      if (mounted) _showMessage('Could not get a suggestion. Your draft is unchanged.');
+    } finally {
+      if (mounted) setState(() => _isAiEnhancing = false);
+    }
   }
 
   // ---------------------------------------------------------------------------
   // Form Submission
   // ---------------------------------------------------------------------------
+  void _showMessage(String message, {bool isError = true}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: isError ? AppColors.coral : AppColors.primary,
+        ),
+      );
+  }
+
   Future<void> _handleSubmit() async {
-    final title = _titleController.text.trim();
-    if (title.isEmpty) {
+    FocusScope.of(context).unfocus();
+    final discoveries = appData.discoveries;
+
+    if (!discoveries.isSignedIn) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter a title for this cultural discovery.'),
+        SnackBar(
+          content: const Text('Please log in to share discoveries.'),
           backgroundColor: AppColors.coral,
+          action: SnackBarAction(
+            label: 'Log In',
+            textColor: Colors.white,
+            onPressed: () => Navigator.pushNamed(context, '/login'),
+          ),
         ),
       );
       return;
     }
 
-    setState(() => _isSubmitting = true);
-
-    String? photoUrl;
-
-    // Attempt real Supabase Storage upload if configured
-    if (_pickedImageBytes != null) {
-      try {
-        final client = Supabase.instance.client;
-        final fileName =
-            'gem_${DateTime.now().millisecondsSinceEpoch}_${_selectedCategory.name}.jpg';
-        await client.storage
-            .from('discoveries')
-            .uploadBinary(
-              fileName,
-              _pickedImageBytes!,
-              fileOptions: const FileOptions(contentType: 'image/jpeg'),
-            );
-        photoUrl = client.storage.from('discoveries').getPublicUrl(fileName);
-      } catch (e) {
-        debugPrint(
-          'Supabase storage upload note (bucket may not be created yet): $e',
-        );
-        // Fallback: continue gracefully so users can still submit discoveries
-      }
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      _showMessage('Please enter a title for this cultural discovery.');
+      return;
     }
-
-    // Attempt Supabase database insertion if table exists
-    try {
-      final client = Supabase.instance.client;
-      await client.from('discoveries').insert({
-        'title': title,
-        'category': _selectedCategory.name,
-        'location': _locationController.text.trim().isNotEmpty
-            ? _locationController.text.trim()
-            : 'Sibu, Sarawak',
-        'description': _descriptionController.text.trim(),
-        'cultural_significance': _significanceController.text.trim(),
-        'latitude': _selectedLatitude ?? 2.2878,
-        'longitude': _selectedLongitude ?? 111.8305,
-        'image_url': photoUrl,
-        'is_approved':
-            false, // Newly submitted gems require community curator review!
-        'created_at': DateTime.now().toIso8601String(),
-      });
-    } catch (e) {
-      debugPrint(
-        'Supabase database insert note (table or policy may be pending): $e',
+    if (_selectedLatitude == null || _selectedLongitude == null) {
+      _showMessage(
+        'Choose the place on the map, or use GPS if you are there now.',
       );
+      return;
     }
 
-    if (!mounted) return;
+    final profile = appData.profile.profile;
+    final draft = Discovery(
+      id: widget.editing?.id ?? '',
+      title: title,
+      category: _selectedCategory,
+      location: _locationController.text.trim().isNotEmpty
+          ? _locationController.text.trim()
+          : 'Pinned location',
+      description: _descriptionController.text.trim(),
+      latitude: _selectedLatitude,
+      longitude: _selectedLongitude,
+      imageUrl: _existingImageUrl ?? '',
+      contributor:
+          profile?.username ?? widget.editing?.contributor ?? 'Explorer',
+      culturalSignificance: _significanceController.text.trim(),
+    );
 
+    setState(() => _isSubmitting = true);
+    final Discovery? saved = _isEditing
+        ? await discoveries.update(
+            widget.editing!,
+            draft,
+            newPhoto: _pickedImageBytes,
+            removePhoto: _removeExistingPhoto && _pickedImageBytes == null,
+          )
+        : await discoveries.create(draft, photo: _pickedImageBytes);
+    if (!mounted) return;
     setState(() => _isSubmitting = false);
-    _showSuccessDialog();
+
+    if (saved == null) {
+      _showMessage(
+        discoveries.lastError ?? 'Could not save. Please try again.',
+      );
+      return;
+    }
+
+    final reviewError = discoveries.reviewError;
+    if (discoveries.photoRemoved) {
+      await _showPhotoRemovedAlert(saved);
+      if (!mounted) return;
+    }
+    if (_isEditing) {
+      _showMessage(
+        reviewError ??
+            (saved.isApproved
+                ? 'Changes saved and approved by AI review.'
+                : saved.isRejected
+                ? 'Changes saved, but the AI review rejected them: '
+                      '${saved.reviewNote ?? ''}'
+                : 'Changes saved. Your post is in review.'),
+        isError: !saved.isApproved,
+      );
+      Navigator.pop(context, saved);
+    } else {
+      _showSuccessDialog(saved, reviewError);
+    }
   }
 
-  void _showSuccessDialog() {
+  /// The AI accepted the place but its photo showed something else, so the
+  /// photo was deleted. Tells the poster before the usual result.
+  Future<void> _showPhotoRemovedAlert(Discovery saved) {
+    // The form still shows the deleted photo; clear it to match the post.
+    setState(() {
+      _pickedImageBytes = null;
+      _existingImageUrl = null;
+    });
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9F0),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(color: Color(0xFFB4483A), width: 2),
+        ),
+        icon: const Icon(
+          Icons.hide_image_rounded,
+          size: 40,
+          color: Color(0xFFB4483A),
+        ),
+        title: Text(
+          'Photo removed',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.fredoka(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFFB4483A),
+          ),
+        ),
+        content: Text(
+          '${saved.reviewNote ?? 'Your photo does not show this place.'}\n\n'
+          'The photo was wrong for "${saved.title}", so we removed it. Your '
+          'post is still shared. Edit it from your profile to add a photo of '
+          'the actual place.',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.nunito(
+            fontSize: 14,
+            height: 1.4,
+            fontWeight: FontWeight.w600,
+            color: AppColors.darkBrown,
+          ),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showSuccessDialog(Discovery saved, String? reviewError) {
+    final String heading;
+    final String status;
+    final Color statusColor;
+    final Color statusBackground;
+    final String explanation;
+    if (saved.isApproved) {
+      heading = 'Discovery Published';
+      status = 'Status: Approved ✓';
+      statusColor = const Color(0xFF2E856E);
+      statusBackground = const Color(0xFFD4F6E6);
+      explanation =
+          '${saved.reviewNote ?? 'The AI review approved your discovery.'} '
+          'It now appears on the public map.';
+    } else if (saved.isRejected) {
+      heading = 'Discovery Not Accepted';
+      status = 'Status: Rejected ✕';
+      statusColor = const Color(0xFFB4483A);
+      statusBackground = const Color(0xFFFBE3DF);
+      explanation =
+          '${saved.reviewNote ?? 'The AI review found this post is not a cultural place.'} '
+          'You can edit it from your profile and it will be checked again.';
+    } else {
+      heading = 'Submission Received';
+      status = 'Status: In Review ⏳';
+      statusColor = const Color(0xFF7A6014);
+      statusBackground = const Color(0xFFFFF0D1);
+      explanation =
+          reviewError ?? 'Your discovery is waiting for the AI review.';
+    }
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -278,11 +513,12 @@ class _UploadScreenState extends State<UploadScreen> {
           children: [
             const SizedBox(height: 10),
             Text(
-              'Submission Received',
+              heading,
+              textAlign: TextAlign.center,
               style: GoogleFonts.fredoka(
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
-                color: AppColors.primary,
+                color: saved.isRejected ? statusColor : AppColors.primary,
               ),
             ),
             const SizedBox(height: 12),
@@ -318,22 +554,22 @@ class _UploadScreenState extends State<UploadScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFF0D1),
+                color: statusBackground,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2C46E)),
+                border: Border.all(color: statusColor),
               ),
               child: Text(
-                'Status: In Review ⏳',
+                status,
                 style: GoogleFonts.fredoka(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: const Color(0xFF7A6014),
+                  color: statusColor,
                 ),
               ),
             ),
             const SizedBox(height: 12),
             Text(
-              'Your discovery will be reviewed by community curators for cultural authenticity. Once verified, it will appear on the public map and earn Contributor Badges.',
+              explanation,
               textAlign: TextAlign.center,
               style: GoogleFonts.nunito(
                 fontSize: 12,
@@ -394,6 +630,8 @@ class _UploadScreenState extends State<UploadScreen> {
       _aiEnhancedApplied = false;
       _selectedLatitude = null;
       _selectedLongitude = null;
+      _existingImageUrl = null;
+      _removeExistingPhoto = false;
     });
   }
 
@@ -492,8 +730,15 @@ class _UploadScreenState extends State<UploadScreen> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (_isEditing) ...[
+                    GestureDetector(
+                      onTap: () => Navigator.maybePop(context),
+                      child: const Icon(Icons.arrow_back_rounded, size: 24),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   Text(
-                    'Add Discovery',
+                    _isEditing ? 'Edit Discovery' : 'Add Discovery',
                     style: GoogleFonts.fredoka(
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
@@ -506,7 +751,7 @@ class _UploadScreenState extends State<UploadScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                'Submit authentic local food, heritage, murals or crafts.',
+                _isEditing ? 'Saving changes runs the AI review again.' : 'Submit authentic local food, heritage, murals or crafts.',
                 style: GoogleFonts.nunito(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -577,12 +822,20 @@ class _UploadScreenState extends State<UploadScreen> {
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(18),
-            child: _pickedImageBytes != null
+            child: _hasPhoto
                 ? Stack(
                     fit: StackFit.expand,
                     children: [
                       // Display image from bytes (cross-platform Android + Web compatible)
-                      Image.memory(_pickedImageBytes!, fit: BoxFit.cover),
+                      _pickedImageBytes != null
+                          ? Image.memory(_pickedImageBytes!, fit: BoxFit.cover)
+                          : Image.network(
+                              _existingImageUrl!,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const Center(
+                                child: Icon(Icons.broken_image_outlined),
+                              ),
+                            ),
                       // Top Action Overlay: Remove / Replace buttons
                       Positioned(
                         top: 10,
@@ -791,7 +1044,25 @@ class _UploadScreenState extends State<UploadScreen> {
   // ---------------------------------------------------------------------------
   // 3. Category Selector
   // ---------------------------------------------------------------------------
-  Widget _buildCategorySelector() {
+  String? _categoryImagePath(CulturalCategory category) {
+  switch (category) {
+    case CulturalCategory.food:
+      return 'assets/images/food_icon.png';
+
+    case CulturalCategory.heritage:
+      return 'assets/images/heritage_icon.png';
+
+    case CulturalCategory.murals:
+      return 'assets/images/artwork_icon.png';
+
+    case CulturalCategory.crafts:
+      return 'assets/images/craft_icon.png';
+
+    case CulturalCategory.other:
+      return 'assets/images/other_icon.png';
+  }
+}
+Widget _buildCategorySelector() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -835,7 +1106,26 @@ class _UploadScreenState extends State<UploadScreen> {
                   ),
                   child: Column(
                     children: [
-                      Icon(cat.icon, size: 20, color: cat.textColor),
+                      Builder(
+                        builder: (context) {
+                          final imagePath = _categoryImagePath(cat);
+
+                          return SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: imagePath != null
+                                ? Image.asset(
+                                    imagePath,
+                                    fit: BoxFit.contain,
+                                  )
+                                : Icon(
+                                    cat.icon,
+                                    size: 30,
+                                    color: cat.textColor,
+                                  ),
+                          );
+                        },
+                      ),
                       const SizedBox(height: 4),
                       FittedBox(
                         fit: BoxFit.scaleDown,
@@ -950,7 +1240,7 @@ class _UploadScreenState extends State<UploadScreen> {
             ),
             const SizedBox(width: 8),
             GestureDetector(
-              onTap: _useCurrentGpsLocation,
+              onTap: _isLocating || _isSubmitting ? null : _useCurrentGpsLocation,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -968,7 +1258,9 @@ class _UploadScreenState extends State<UploadScreen> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      'Use GPS',
+                      _isLocating
+                          ? 'Locating...'
+                          : 'Use GPS here',
                       style: GoogleFonts.fredoka(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -1003,7 +1295,7 @@ class _UploadScreenState extends State<UploadScreen> {
               color: AppColors.darkBrown,
             ),
             decoration: InputDecoration(
-              hintText: 'e.g. Sibu Central Market, Jalan Channel, Sarawak',
+              hintText: 'Place name, street, city and country',
               hintStyle: GoogleFonts.nunito(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w500,
@@ -1022,6 +1314,21 @@ class _UploadScreenState extends State<UploadScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        const Text(
+          'Already left? Pin the place you visited. Typing an address does not move the pin.',
+          style: TextStyle(fontSize: 12, color: AppColors.darkBrown),
+        ),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _isLocating || _isSubmitting ? null : _pickVenue,
+            icon: const Icon(Icons.map_outlined),
+            label: Text(_venue == null ? 'Choose on map' : 'View or change pin'),
+          ),
+        ),
+        if (_venue != null)
+          Text('Venue pin: ${_selectedLatitude!.toStringAsFixed(5)}, ${_selectedLongitude!.toStringAsFixed(5)}'),
       ],
     );
   }
@@ -1120,6 +1427,13 @@ class _UploadScreenState extends State<UploadScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(14, 10, 14, 0),
+                child: Text(
+                  'The assistant sends your title, category, description and cultural notes to Gemini for editing.',
+                  style: TextStyle(fontSize: 12, color: AppColors.darkBrown),
+                ),
+              ),
               TextField(
                 controller: _descriptionController,
                 maxLines: 4,
@@ -1161,7 +1475,7 @@ class _UploadScreenState extends State<UploadScreen> {
                       const Text('✨', style: TextStyle(fontSize: 11)),
                       const SizedBox(width: 4),
                       Text(
-                        'AI verified cultural context applied',
+                        'AI suggestion applied',
                         style: GoogleFonts.nunito(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -1210,7 +1524,7 @@ class _UploadScreenState extends State<UploadScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Community Curator Review',
+                  'Automatic AI Review',
                   style: GoogleFonts.fredoka(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -1219,7 +1533,7 @@ class _UploadScreenState extends State<UploadScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Community submissions initially have Pending Review status. Once verified for authenticity, places appear publicly on the Cultural Map. Curated Hunt collectibles are curated separately by the LoraGuide team.',
+                  'When you submit, AI checks your photo and description. Food spots, heritage sites, murals, crafts and other cultural attractions appear on the Cultural Map right away; unrelated posts are rejected with a reason. Approved posts with a matching title can also unlock a Hunt icon.',
                   style: GoogleFonts.nunito(
                     fontSize: 11.5,
                     color: const Color(0xFF4A6B65),
@@ -1238,7 +1552,7 @@ class _UploadScreenState extends State<UploadScreen> {
   // ---------------------------------------------------------------------------
   Widget _buildSubmitButton() {
     return GestureDetector(
-      onTap: _isSubmitting ? null : _handleSubmit,
+      onTap: _isSubmitting || _isAiEnhancing || _isLocating ? null : _handleSubmit,
       child: Container(
         width: double.infinity,
         height: 52,
@@ -1256,13 +1570,27 @@ class _UploadScreenState extends State<UploadScreen> {
         ),
         child: Center(
           child: _isSubmitting
-              ? const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Saving & AI checking...',
+                      style: GoogleFonts.fredoka(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
                 )
               : Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -1274,7 +1602,9 @@ class _UploadScreenState extends State<UploadScreen> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'Submit Discovery for Review',
+                      _isEditing
+                          ? 'Save Changes'
+                          : 'Submit Discovery',
                       style: GoogleFonts.fredoka(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,

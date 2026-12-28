@@ -1,21 +1,35 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/models/creature_model.dart';
 import '../../core/models/discovery_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../viewmodels/app_data.dart';
+import '../../core/widgets/notification_bell.dart';
+import '../../services/hunt_location.dart';
+import '../../services/report_service.dart';
+import '../../services/place_search.dart';
+import '../../core/widgets/place_choices.dart';
 
 class MapScreen extends StatefulWidget {
+  final bool active;
   final Discovery? initialSelectedDiscovery;
   final void Function(int tabIndex)? onNavigateTab;
 
   const MapScreen({
     super.key,
+    this.active = true,
     this.initialSelectedDiscovery,
     this.onNavigateTab,
   });
@@ -24,16 +38,79 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> {
+class _MapScreenState extends State<MapScreen>
+    with AppDataListener, WidgetsBindingObserver {
   final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
 
   CulturalCategory? _selectedCategory;
   Discovery? _selectedDiscovery;
   String _searchQuery = '';
+  PlaceHit? _searchHit;
+  int _searchToken = 0;
+  bool _searching = false;
+
+  void _changeSearch(String value) {
+    setState(() {
+      _searchToken++;
+      _searching = false;
+      _searchHit = null;
+      _searchQuery = value;
+      _selectedDiscovery = null;
+    });
+  }
+
+  Future<void> _findPlace() async {
+    final query = _searchController.text.trim();
+    if (query.isEmpty || _searching) return;
+    FocusScope.of(context).unfocus();
+    appData.discoveries.recordSearch(query, submitted: true);
+    final token = ++_searchToken;
+    setState(() => _searching = true);
+    try {
+      final local = _filteredDiscoveries.where(_hasValidCoordinates).toList();
+      final hits = local.isEmpty ? await searchPlaces(query) : [
+        for (final d in local) (label: '${d.title} · ${d.location}',
+            point: LatLng(d.latitude!, d.longitude!), area: false),
+      ];
+      if (!mounted || token != _searchToken || !widget.active) return;
+      if (hits.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No match. Try the street and town.')));
+        return;
+      }
+      final hit = hits.length == 1 ? hits.single : await choosePlace(context, hits);
+      if (!mounted || token != _searchToken || hit == null || !widget.active) return;
+      setState(() {
+        _hasUserInteractedWithMap = true;
+        _hoverPan = false;
+        _usePrototypeMap = false;
+        _searchHit = local.isEmpty ? hit : null;
+        _selectedDiscovery = local.isEmpty ? null : local[hits.indexOf(hit)];
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && token == _searchToken && _mapReady && widget.active) {
+          _mapController.move(hit.point, hit.area ? 16 : 17);
+        }
+      });
+      if (local.isEmpty) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(hit.label)));
+      }
+    } catch (_) {
+      if (mounted && token == _searchToken && widget.active) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not search. Check your connection or try coordinates.')));
+      }
+    } finally {
+      if (mounted && token == _searchToken) setState(() => _searching = false);
+    }
+  }
 
   bool _usePrototypeMap = false;
   bool _mapReady = false;
+  bool _hoverPan = kIsWeb;
 
   // Interactive Prototype Map Pan & Zoom states
   Offset _mapPanOffset = Offset.zero;
@@ -45,23 +122,31 @@ class _MapScreenState extends State<MapScreen> {
   bool _isLocatingLiveGps = false;
   bool _hasLiveLocation = false;
 
-  // Supabase community discoveries (strictly approved only!)
-  List<Discovery> _discoveries = Discovery.placeholderDiscoveries;
+  // Approved community discoveries, shared with Home (loaded from Supabase).
+  List<Discovery> get _discoveries => appData.discoveries.feed;
 
   // Hunt proximity feature
-  bool _isNearHuntLocation = false;
-  CulturalCreature? _nearbyCreature;
-  final Set<String> _collectedCreatureIds = {
-    'c_taiyaki',
-    'c_maneki',
-    'c_burger',
-    'c_bao',
-    'c_elephant',
-    'c_owl',
-  };
-  final Set<String> _bookmarkedDiscoveryIds = {};
+  Position? _huntFix;
+  Timer? _refresh;
+  int _generation = 0;
+  bool _foreground = true;
+  bool _collecting = false;
+
+  CulturalCreature? get _nearbyCreature => !_hasLiveLocation
+      ? null
+      : HuntLocation.preview(_huntFix, appData.collection.isCollected);
+  bool _canCollect(CulturalCreature creature) =>
+      HuntLocation.nearest(_huntFix, appData.collection.isCollected)?.id ==
+      creature.id;
+
+  bool get _isNearHuntLocation => _nearbyCreature != null;
+
+  static const double _minMapZoom = 2.0;
+  static const double _maxMapZoom = 19.0;
 
   double _currentZoom = 15.0;
+  bool _hasCenteredOnInitialGps = false;
+  bool _hasUserInteractedWithMap = false;
 
   @override
   void initState() {
@@ -69,13 +154,19 @@ class _MapScreenState extends State<MapScreen> {
     // Only show a discovery preview when one was explicitly opened or tapped.
     _selectedDiscovery = widget.initialSelectedDiscovery;
 
-    _detectLiveGpsLocation();
-    _fetchApprovedSupabaseDiscoveries();
-    _initUserCollectiblesFromSupabase();
+  void _restartTracking() {
+    _generation++;
+    _refresh?.cancel();
+    _huntFix = null;
+    _hasLiveLocation = false;
+    _isLocatingLiveGps = false;
+    if (widget.active && _foreground) _detectLiveGpsLocation();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _refresh?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -84,8 +175,12 @@ class _MapScreenState extends State<MapScreen> {
   // Real-Time Live GPS Location Detection (Johor, Malaysia)
   // Queries real device sensors via Geolocator.
   // ---------------------------------------------------------------------------
-  Future<void> _detectLiveGpsLocation() async {
-    if (mounted) {
+  Future<void> _detectLiveGpsLocation({bool forceCenterCamera = false}) async {
+    if (!mounted || !widget.active || !_foreground) return;
+    final generation = ++_generation;
+    _refresh?.cancel();
+    bool current() => mounted && generation == _generation;
+    if (!_hasLiveLocation || forceCenterCamera) {
       setState(() {
         _isLocatingLiveGps = true;
         _locationStatusText = 'Finding your location...';
@@ -93,6 +188,7 @@ class _MapScreenState extends State<MapScreen> {
     }
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!current()) return;
       if (!serviceEnabled) {
         if (mounted) {
           setState(() {
@@ -105,10 +201,12 @@ class _MapScreenState extends State<MapScreen> {
       }
 
       var permission = await Geolocator.checkPermission();
+      if (!current()) return;
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
 
+      if (!current()) return;
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
         if (mounted) {
@@ -123,27 +221,40 @@ class _MapScreenState extends State<MapScreen> {
         return;
       }
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 10),
-        ),
-      );
-
-      if (mounted) {
+      try {
+        final position = await HuntLocation.read();
+        if (!current()) return;
+        _huntFix = position;
+        final detectedLocation = LatLng(position.latitude, position.longitude);
         setState(() {
-          _liveLocation = LatLng(position.latitude, position.longitude);
+          _liveLocation = detectedLocation;
           _locationStatusText =
               'Live location: ${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)}';
           _isLocatingLiveGps = false;
           _hasLiveLocation = true;
         });
 
-        if (!_usePrototypeMap && _mapReady) {
-          _mapController.move(_liveLocation, 16.0);
+        final shouldAutoCenter =
+            forceCenterCamera ||
+            (!_hasCenteredOnInitialGps &&
+                !_hasUserInteractedWithMap &&
+                widget.initialSelectedDiscovery == null);
+
+        if (shouldAutoCenter && !_usePrototypeMap && _mapReady) {
+          _hasCenteredOnInitialGps = true;
+          final targetZoom = forceCenterCamera
+              ? 16.0
+              : _mapController.camera.zoom;
+          _currentZoom = targetZoom;
+          _mapController.move(detectedLocation, targetZoom);
+        }
+      } finally {
+        if (current()) {
+          _refresh = Timer(const Duration(seconds: 12), _detectLiveGpsLocation);
         }
       }
     } catch (e) {
+      if (!current()) return;
       debugPrint('Live GPS error: $e');
       if (mounted) {
         setState(() {
@@ -152,58 +263,6 @@ class _MapScreenState extends State<MapScreen> {
           _hasLiveLocation = false;
         });
       }
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Supabase Data Fetching: Strictly Approved Records Only (is_approved == true)
-  // ---------------------------------------------------------------------------
-  Future<void> _fetchApprovedSupabaseDiscoveries() async {
-    try {
-      final client = Supabase.instance.client;
-      final response = await client
-          .from('discoveries')
-          .select()
-          .eq('is_approved', true)
-          .timeout(const Duration(seconds: 4));
-
-      if (response.isNotEmpty && mounted) {
-        final List<Discovery> loaded = [];
-        for (final row in response) {
-          loaded.add(Discovery.fromMap(row));
-        }
-
-        if (loaded.isNotEmpty) {
-          setState(() {
-            _discoveries = loaded;
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('Supabase discovery query note (using curated dataset): $e');
-    }
-  }
-
-  Future<void> _initUserCollectiblesFromSupabase() async {
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      if (user != null) {
-        final response = await Supabase.instance.client
-            .from('user_collectibles')
-            .select('collectible_id')
-            .eq('user_id', user.id);
-
-        if (response.isNotEmpty && mounted) {
-          final ids = response
-              .map((r) => r['collectible_id'].toString())
-              .toSet();
-          setState(() {
-            _collectedCreatureIds.addAll(ids);
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('User collectibles fetch note: $e');
     }
   }
 
@@ -227,15 +286,40 @@ class _MapScreenState extends State<MapScreen> {
     }).toList();
   }
 
+  bool _hasValidCoordinates(Discovery discovery) {
+    final lat = discovery.latitude;
+    final lng = discovery.longitude;
+    return lat != null &&
+        lng != null &&
+        lat.isFinite &&
+        lng.isFinite &&
+        lat >= -90.0 &&
+        lat <= 90.0 &&
+        lng >= -180.0 &&
+        lng <= 180.0;
+  }
+
   // ---------------------------------------------------------------------------
   // Map Markers
   // ---------------------------------------------------------------------------
   List<Marker> _buildMapMarkers() {
     final markers = <Marker>[];
+    final hit = _searchHit;
+    if (hit != null) {
+      markers.add(Marker(
+        point: hit.point, width: 44, height: 44,
+        alignment: Alignment.topCenter,
+        child: Tooltip(message: hit.label, child: const Icon(
+          Icons.location_pin, color: AppColors.coral, size: 44)),
+      ));
+    }
 
     for (final discovery in _filteredDiscoveries) {
-      final lat = discovery.latitude ?? _liveLocation.latitude;
-      final lng = discovery.longitude ?? _liveLocation.longitude;
+      if (!_hasValidCoordinates(discovery)) {
+        continue;
+      }
+      final lat = discovery.latitude!;
+      final lng = discovery.longitude!;
 
       markers.add(
         Marker(
@@ -243,15 +327,12 @@ class _MapScreenState extends State<MapScreen> {
           width: 44,
           height: 48,
           child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: () {
               setState(() => _selectedDiscovery = discovery);
-              _centerOnLocation(lat, lng);
+              _ensureMarkerVisible(LatLng(lat, lng));
             },
-            child: Icon(
-              Icons.location_on_rounded,
-              color: discovery.category.borderColor,
-              size: 42,
-            ),
+            child: _discoveryPin(discovery),
           ),
         ),
       );
@@ -281,19 +362,25 @@ class _MapScreenState extends State<MapScreen> {
       );
     }
 
-    if (_isNearHuntLocation && _nearbyCreature != null) {
+    final nearby = _nearbyCreature;
+    if (nearby != null) {
       markers.add(
         Marker(
-          point: LatLng(_nearbyCreature!.latitude, _nearbyCreature!.longitude),
+          point: LatLng(nearby.latitude, nearby.longitude),
           width: 42,
           height: 42,
           child: GestureDetector(
-            onTap: () => _showHuntEncounterModal(_nearbyCreature!),
-            child: const Icon(
-              Icons.pets_rounded,
-              color: Color(0xFFD98BA8),
-              size: 38,
-            ),
+            onTap: () {
+              final creature = _nearbyCreature;
+              if (creature != null) _showHuntEncounterModal(creature);
+            },
+            child: _canCollect(nearby) && nearby.imageAsset.isNotEmpty
+                ? DecoratedBox(
+                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                    child: Image.asset(nearby.imageAsset, cacheWidth: 160,
+                        fit: BoxFit.contain, semanticLabel: nearby.name),
+                  )
+                : const Icon(Icons.pets_rounded, color: Color(0xFFD98BA8), size: 38),
           ),
         ),
       );
@@ -305,10 +392,55 @@ class _MapScreenState extends State<MapScreen> {
   // ---------------------------------------------------------------------------
   // Camera & Navigation Actions
   // ---------------------------------------------------------------------------
-  void _centerOnLocation(double lat, double lng, {double zoom = 16.0}) {
-    _currentZoom = zoom;
-    if (!_usePrototypeMap && _mapReady) {
-      _mapController.move(LatLng(lat, lng), zoom);
+  Widget _discoveryPin(Discovery discovery) {
+    final fallback = Icon(
+      Icons.location_on_rounded,
+      color: discovery.category.borderColor,
+      size: 42,
+    );
+    if (!discovery.hasCustomImage) return fallback;
+    return Center(
+      child: CircleAvatar(
+        radius: 22,
+        backgroundColor: discovery.category.borderColor,
+        child: ClipOval(
+          child: Image.network(
+            discovery.imageUrl,
+            width: 38,
+            height: 38,
+            cacheWidth: 120,
+            fit: BoxFit.cover,
+            semanticLabel: discovery.title,
+            errorBuilder: (_, _, _) =>
+                const Icon(Icons.place, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _ensureMarkerVisible(LatLng point) {
+    if (_usePrototypeMap || !_mapReady || !mounted) return;
+    final camera = _mapController.camera;
+    final size = camera.nonRotatedSize;
+    if (size.isEmpty) return;
+
+    final markerOffset = camera.latLngToScreenOffset(point);
+    final padding = MediaQuery.paddingOf(context);
+    final topSafeLimit = padding.top + 165.0;
+    final bottomSafeLimit =
+        size.height -
+        (74.0 + (padding.bottom > 8.0 ? padding.bottom : 8.0) + 215.0);
+
+    final isObscuredHorizontally =
+        markerOffset.dx < 24.0 || markerOffset.dx > size.width - 24.0;
+    final isObscuredVertically =
+        markerOffset.dy < topSafeLimit || markerOffset.dy > bottomSafeLimit;
+
+    if (isObscuredHorizontally || isObscuredVertically) {
+      // Pan gently at the user's current zoom so the marker is clearly visible
+      // above the discovery preview card without changing zoom.
+      _mapController.move(point, camera.zoom);
     }
   }
 
@@ -318,8 +450,10 @@ class _MapScreenState extends State<MapScreen> {
         () => _prototypeMapScale = (_prototypeMapScale + 0.2).clamp(0.7, 2.5),
       );
     } else if (_mapReady) {
-      setState(() => _currentZoom = (_currentZoom + 1).clamp(3.0, 20.0));
-      _mapController.move(_mapController.camera.center, _currentZoom);
+      final currentZoom = _mapController.camera.zoom;
+      final targetZoom = (currentZoom + 1.0).clamp(_minMapZoom, _maxMapZoom);
+      _currentZoom = targetZoom;
+      _mapController.move(_mapController.camera.center, targetZoom);
     }
   }
 
@@ -329,13 +463,15 @@ class _MapScreenState extends State<MapScreen> {
         () => _prototypeMapScale = (_prototypeMapScale - 0.2).clamp(0.7, 2.5),
       );
     } else if (_mapReady) {
-      setState(() => _currentZoom = (_currentZoom - 1).clamp(3.0, 20.0));
-      _mapController.move(_mapController.camera.center, _currentZoom);
+      final currentZoom = _mapController.camera.zoom;
+      final targetZoom = (currentZoom - 1.0).clamp(_minMapZoom, _maxMapZoom);
+      _currentZoom = targetZoom;
+      _mapController.move(_mapController.camera.center, targetZoom);
     }
   }
 
   Future<void> _recenterToCurrentLocation() async {
-    await _detectLiveGpsLocation();
+    await _detectLiveGpsLocation(forceCenterCamera: true);
     if (!mounted) return;
 
     setState(() {
@@ -344,6 +480,7 @@ class _MapScreenState extends State<MapScreen> {
     });
 
     if (!_usePrototypeMap && _mapReady && _hasLiveLocation) {
+      _hasCenteredOnInitialGps = true;
       _currentZoom = 16.0;
       _mapController.move(_liveLocation, _currentZoom);
     }
@@ -362,8 +499,18 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _openExternalDirections(Discovery discovery) async {
-    final lat = discovery.latitude ?? _liveLocation.latitude;
-    final lng = discovery.longitude ?? _liveLocation.longitude;
+    if (!_hasValidCoordinates(discovery)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Coordinates unavailable for ${discovery.title}'),
+          backgroundColor: AppColors.coral,
+        ),
+      );
+      return;
+    }
+    final lat = discovery.latitude!;
+    final lng = discovery.longitude!;
     final Uri googleMapsUrl = Uri.parse(
       'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng',
     );
@@ -395,46 +542,34 @@ class _MapScreenState extends State<MapScreen> {
   // Cultural Hunt Proximity Encounter (matching Image 3)
   // (Zero emojis, empty image link slot ready for user's insert image)
   // ---------------------------------------------------------------------------
-  void _triggerHuntProximitySimulation() {
-    final creature = CulturalCreature.curatedGlobalCreatures.first;
-    setState(() {
-      _isNearHuntLocation = true;
-      _nearbyCreature = creature;
-    });
-
-    _showHuntEncounterModal(creature);
-  }
-
-  Future<void> _collectCreature(CulturalCreature creature) async {
-    if (_collectedCreatureIds.contains(creature.id)) {
+  Future<void> _collectCreature(
+    BuildContext dialog,
+    CulturalCreature creature,
+  ) async {
+    if (_collecting) return;
+    _collecting = true;
+    final collection = appData.collection;
+    final saved = await collection.collect(creature);
+    _collecting = false;
+    if (!mounted) return;
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.of(dialog).pop();
+    }
+    if (!saved) {
+      setState(() => _huntFix = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('${creature.name} is already in your Hunt collection'),
-          backgroundColor: AppColors.gold,
+          content: Text(
+            collection.lastError ?? 'Could not save ${creature.name}.',
+          ),
+          backgroundColor: AppColors.coral,
         ),
       );
       return;
     }
 
-    setState(() {
-      _collectedCreatureIds.add(creature.id);
-    });
-
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      if (user != null) {
-        await Supabase.instance.client.from('user_collectibles').insert({
-          'user_id': user.id,
-          'collectible_id': creature.id,
-          'collected_at': DateTime.now().toIso8601String(),
-        });
-      }
-    } catch (e) {
-      debugPrint('Supabase user_collectibles insert note: $e');
-    }
-
     if (mounted) {
-      Navigator.of(context, rootNavigator: true).pop();
+      setState(() => _huntFix = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -447,7 +582,32 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
+  Future<void> _toggleBookmark(Discovery discovery) async {
+    final discoveries = appData.discoveries;
+    final nowSaved = await discoveries.toggleSaved(discovery);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            nowSaved == null
+                ? (discoveries.lastError ?? 'Could not update bookmark.')
+                : nowSaved
+                ? 'Saved ${discovery.title} to your bookmarks'
+                : 'Removed ${discovery.title} from your bookmarks',
+          ),
+          backgroundColor: nowSaved == null
+              ? AppColors.coral
+              : AppColors.primary,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
   void _showHuntEncounterModal(CulturalCreature creature) {
+    if (_nearbyCreature?.id != creature.id) return;
+    final reached = _canCollect(creature);
     showDialog(
       context: context,
       barrierDismissible: true,
@@ -490,7 +650,9 @@ class _MapScreenState extends State<MapScreen> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'Cultural Treasure Found!',
+                          reached
+                              ? 'Treasure Found!'
+                              : '${creature.huntArea} Hunt',
                           style: GoogleFonts.fredoka(
                             fontSize: 19,
                             fontWeight: FontWeight.w700,
@@ -628,7 +790,9 @@ class _MapScreenState extends State<MapScreen> {
                           ],
                         ),
                         child: ClipOval(
-                          child: creature.imageUrl.trim().isNotEmpty
+                          child: !reached
+                              ? const Icon(Icons.lock_outline_rounded, size: 42, color: AppColors.primaryDark)
+                              : creature.imageUrl.trim().isNotEmpty
                               ? Image.network(
                                   creature.imageUrl,
                                   fit: BoxFit.cover,
@@ -638,7 +802,8 @@ class _MapScreenState extends State<MapScreen> {
                               : (creature.imageAsset.trim().isNotEmpty
                                     ? Image.asset(
                                         creature.imageAsset,
-                                        fit: BoxFit.cover,
+                                        cacheWidth: 420,
+                                        fit: BoxFit.contain,
                                         errorBuilder: (_, _, _) =>
                                             _buildEmptyMascotSlot(),
                                       )
@@ -676,7 +841,9 @@ class _MapScreenState extends State<MapScreen> {
                   ),
                 ),
                 child: Text(
-                  creature.country,
+                  creature.huntArea == creature.country
+                      ? creature.country
+                      : '${creature.huntArea}, ${creature.country}',
                   style: GoogleFonts.fredoka(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -687,7 +854,7 @@ class _MapScreenState extends State<MapScreen> {
 
               const SizedBox(height: 10),
 
-              // Highlight Box: "You reached an eligible Hunt location."
+              // Highlight Box: "You?re within 50 m. Collect to verify your GPS location."
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Container(
@@ -713,7 +880,9 @@ class _MapScreenState extends State<MapScreen> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'You reached an eligible Hunt location.',
+                          reached
+                              ? 'Within 50 m of ${creature.eligibleLocation}'
+                              : 'Visit ${creature.eligibleLocation} within 50 m or earn this icon with a matching approved post.',
                           style: GoogleFonts.fredoka(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -754,7 +923,19 @@ class _MapScreenState extends State<MapScreen> {
                     Expanded(
                       flex: 6,
                       child: GestureDetector(
-                        onTap: () => _collectCreature(creature),
+                        onTap: () {
+                          if (reached) {
+                            _collectCreature(ctx, creature);
+                          } else {
+                            Navigator.pop(ctx);
+                            if (_mapReady) {
+                              _mapController.move(
+                                LatLng(creature.latitude, creature.longitude),
+                                17,
+                              );
+                            }
+                          }
+                        },
                         child: Container(
                           height: 48,
                           decoration: BoxDecoration(
@@ -776,7 +957,7 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                           child: Center(
                             child: Text(
-                              'Collect Now',
+                              reached ? 'Collect Now' : 'Show on Map',
                               style: GoogleFonts.fredoka(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
@@ -794,7 +975,7 @@ class _MapScreenState extends State<MapScreen> {
                       child: GestureDetector(
                         onTap: () {
                           Navigator.pop(ctx);
-                          widget.onNavigateTab?.call(2);
+                          widget.onNavigateTab?.call(3);
                         },
                         child: Container(
                           height: 48,
@@ -879,6 +1060,11 @@ class _MapScreenState extends State<MapScreen> {
   // ---------------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
+    final double topInset = MediaQuery.paddingOf(context).top;
+    final double bottomInset = MediaQuery.paddingOf(context).bottom;
+    final double navBarClearance =
+        74.0 + (bottomInset > 8.0 ? bottomInset : 8.0) + 8.0;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(
@@ -893,37 +1079,70 @@ class _MapScreenState extends State<MapScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                _buildTopHeader(),
-                const SizedBox(height: 6),
-                _buildSearchBar(),
-                const SizedBox(height: 6),
-                _buildCategoryPills(),
+                // 1. Map Body (fills 100% of the screen)
+                Positioned.fill(child: _buildMapBody()),
 
-                // Hunt Location Reached Banner (matching Image 3)
-                if (_isNearHuntLocation && _nearbyCreature != null)
-                  _buildHuntLocationReachedBanner(_nearbyCreature!),
+                // 2. Top Header & Search Bar Overlay (pinned to top)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: isWideScreen ? 560 : double.infinity,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildTopHeader(),
+                            const SizedBox(height: 6),
+                            _buildSearchBar(),
+                            const SizedBox(height: 6),
+                            _buildCategoryPills(),
+
+                            // Hunt Location Reached Banner (matching Image 3)
+                            if (_isNearHuntLocation && _nearbyCreature != null)
+                              _buildHuntLocationReachedBanner(_nearbyCreature!),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // 3. Floating Right-Side Controls: Target, Zoom In, Zoom Out
+                Positioned(
+                  right: 16,
+                  bottom: controlsBottom,
+                  child: _buildFloatingControls(),
+                ),
+
+                // 4. Pop-up Cultural Discovery Preview Card
+                // Positioned cleanly above the floating bottom navigation bar
+                if (_selectedDiscovery != null)
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: cardBottom,
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: isWideScreen ? 480 : double.infinity,
+                        ),
+                        child: _buildSelectedDiscoveryCard(_selectedDiscovery!),
+                      ),
+                    ),
+                  ),
               ],
-            ),
-          ),
-
-          // 3. Floating Right-Side Controls: Target, Zoom In, Zoom Out (Image 1)
-          Positioned(
-            right: 16,
-            bottom: _selectedDiscovery != null ? 245 : 96,
-            child: _buildFloatingControls(),
-          ),
-
-          // 4. Pop-up Cultural Discovery Preview Card (matching Image 1)
-          // Positioned right above bottom navigation bar, fitting the scale!
-          if (_selectedDiscovery != null)
-            Positioned(
-              left: 14,
-              right: 14,
-              bottom:
-                  84, // Clean floating position right above bottom navigation
-              child: _buildSelectedDiscoveryCard(_selectedDiscovery!),
-            ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -931,47 +1150,135 @@ class _MapScreenState extends State<MapScreen> {
   // ---------------------------------------------------------------------------
   // 1. Map Body: OpenStreetMap or offline illustrated map
   // ---------------------------------------------------------------------------
+  void _panCamera(Offset delta) {
+    _hasUserInteractedWithMap = true;
+    final camera = _mapController.camera;
+    final center = camera.nonRotatedSize.center(Offset.zero);
+    _mapController.move(
+      camera.screenOffsetToLatLng(center + delta),
+      camera.zoom,
+    );
+  }
+
+  void _handleMapScroll(PointerSignalEvent event) {
+    if (event is PointerScaleEvent && event.scale > 0) {
+      GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+        final camera = _mapController.camera;
+        final zoom = (camera.zoom + math.log(event.scale) / math.ln2).clamp(
+          _minMapZoom,
+          _maxMapZoom,
+        );
+        _hasUserInteractedWithMap = true;
+        _mapController.move(
+          camera.focusedZoomCenter(event.localPosition, zoom),
+          zoom,
+        );
+      });
+      return;
+    }
+    if (event is! PointerScrollEvent ||
+        HardwareKeyboard.instance.isControlPressed) {
+      return;
+    }
+    // Keep vertical wheel zoom in hover mode, but pan on horizontal swipes.
+    if (_hoverPan && event.scrollDelta.dx.abs() <= event.scrollDelta.dy.abs()) {
+      return;
+    }
+    // Browsers deliver two-finger swipes as wheel events. Claim them before
+    // FlutterMap zooms, leaving Ctrl+scroll to its built-in zoom handler.
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      _panCamera(event.scrollDelta);
+    });
+  }
+
   Widget _buildMapBody() {
     if (_usePrototypeMap) {
-      return _buildInteractivePrototypeMap();
+      return SizedBox.expand(child: _buildInteractivePrototypeMap());
     }
 
-    return FlutterMap(
-      mapController: _mapController,
-      options: MapOptions(
-        initialCenter: _liveLocation,
-        initialZoom: _currentZoom,
-        onMapReady: () {
-          _mapReady = true;
-          if (_hasLiveLocation) {
-            _mapController.move(_liveLocation, _currentZoom);
-          }
-        },
-        onTap: (_, _) {
-          if (_selectedDiscovery != null) {
-            setState(() => _selectedDiscovery = null);
-          }
-        },
-      ),
-      children: [
-        TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'com.example.nexora',
+    final initialDiscovery = widget.initialSelectedDiscovery;
+    final LatLng initialCenter =
+        (initialDiscovery != null && _hasValidCoordinates(initialDiscovery))
+        ? LatLng(initialDiscovery.latitude!, initialDiscovery.longitude!)
+        : _liveLocation;
+
+    return SizedBox.expand(
+      child: FlutterMap(
+        mapController: _mapController,
+        options: MapOptions(
+          initialCenter: initialCenter,
+          initialZoom: _currentZoom,
+          minZoom: _minMapZoom,
+          maxZoom: _maxMapZoom,
+          interactionOptions: const InteractionOptions(
+            flags:
+                InteractiveFlag.drag |
+                InteractiveFlag.flingAnimation |
+                InteractiveFlag.pinchMove |
+                InteractiveFlag.pinchZoom |
+                InteractiveFlag.doubleTapZoom |
+                InteractiveFlag.doubleTapDragZoom |
+                InteractiveFlag.scrollWheelZoom,
+          ),
+          onMapReady: () {
+            _mapReady = true;
+            if (_hasLiveLocation &&
+                !_hasCenteredOnInitialGps &&
+                !_hasUserInteractedWithMap &&
+                widget.initialSelectedDiscovery == null) {
+              _hasCenteredOnInitialGps = true;
+              _mapController.move(_liveLocation, _currentZoom);
+            }
+          },
+          onPositionChanged: (camera, hasGesture) {
+            _currentZoom = camera.zoom;
+            if (hasGesture) {
+              _hasUserInteractedWithMap = true;
+            }
+          },
+          onTap: (_, _) {
+            if (_selectedDiscovery != null) {
+              setState(() => _selectedDiscovery = null);
+            }
+          },
         ),
-        MarkerLayer(markers: _buildMapMarkers()),
-        RichAttributionWidget(
-          alignment: AttributionAlignment.bottomRight,
-          attributions: [
-            TextSourceAttribution(
-              '© OpenStreetMap contributors',
-              onTap: () => launchUrl(
-                Uri.https('www.openstreetmap.org', '/copyright'),
-                mode: LaunchMode.externalApplication,
-              ),
+        children: [
+          // Give mouse drags priority over double-tap-and-drag zoom.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            supportedDevices: const {PointerDeviceKind.mouse},
+            onPanUpdate: (details) => _panCamera(-details.delta),
+            child: TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'com.example.nexora',
             ),
-          ],
-        ),
-      ],
+          ),
+          MarkerLayer(markers: _buildMapMarkers()),
+          Positioned.fill(
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerHover: (event) {
+                if (_hoverPan && event.kind == PointerDeviceKind.mouse) {
+                  _panCamera(-event.localDelta * 0.65);
+                }
+              },
+              onPointerSignal: _handleMapScroll,
+            ),
+          ),
+          RichAttributionWidget(
+            alignment: AttributionAlignment.bottomRight,
+            attributions: [
+              TextSourceAttribution(
+                '© OpenStreetMap contributors',
+                onTap: () => launchUrl(
+                  Uri.https('www.openstreetmap.org', '/copyright'),
+                  mode: LaunchMode.externalApplication,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -1051,16 +1358,10 @@ class _MapScreenState extends State<MapScreen> {
           ),
 
           // Notification Bell
-          GestureDetector(
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('No new cultural notifications'),
-                  backgroundColor: AppColors.primary,
-                  duration: Duration(seconds: 1),
-                ),
-              );
-            },
+          NotificationBell(
+            onProfile: widget.onNavigateTab == null
+                ? null
+                : () => widget.onNavigateTab!(4),
             child: Container(
               width: 34,
               height: 34,
@@ -1128,13 +1429,22 @@ class _MapScreenState extends State<MapScreen> {
       ),
       child: Row(
         children: [
-          const SizedBox(width: 12),
-          const Icon(Icons.search_rounded, color: Color(0xFF5A4D47), size: 20),
-          const SizedBox(width: 8),
+          IconButton(
+            tooltip: 'Search map',
+            onPressed: _searching ? null : _findPlace,
+            icon: _searching
+                ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.search_rounded, color: Color(0xFF5A4D47), size: 20),
+          ),
           Expanded(
             child: TextField(
               controller: _searchController,
-              onChanged: (val) => setState(() => _searchQuery = val),
+              onChanged: (val) {
+                _changeSearch(val);
+                appData.discoveries.recordSearch(val);
+              },
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _findPlace(),
               style: GoogleFonts.nunito(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1148,6 +1458,10 @@ class _MapScreenState extends State<MapScreen> {
                   color: const Color(0xFF9E9590),
                 ),
                 border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                filled: false,
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(vertical: 10),
               ),
@@ -1158,7 +1472,7 @@ class _MapScreenState extends State<MapScreen> {
               icon: const Icon(Icons.clear, size: 16, color: Colors.grey),
               onPressed: () {
                 _searchController.clear();
-                setState(() => _searchQuery = '');
+                _changeSearch('');
               },
             ),
           // Filter toggle button (sliders icon, matching Image 1)
@@ -1185,7 +1499,7 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Category Pills Row (matching Image 1: Food, Heritage, Murals, Crafts)
+  // 4. Category Pills Row: Food, Heritage, Murals, Crafts, Other
   // Clean vector icons, zero emojis!
   // ---------------------------------------------------------------------------
   Widget _buildCategoryPills() {
@@ -1263,6 +1577,24 @@ class _MapScreenState extends State<MapScreen> {
                 _selectedCategory = _selectedCategory == CulturalCategory.crafts
                     ? null
                     : CulturalCategory.crafts;
+              });
+            },
+          ),
+          const SizedBox(width: 8),
+
+          // Other (explorer compass icon)
+          _buildCategoryPill(
+            label: 'Other',
+            icon: CulturalCategory.other.icon,
+            isSelected: _selectedCategory == CulturalCategory.other,
+            bgColor: CulturalCategory.other.color,
+            borderColor: CulturalCategory.other.borderColor,
+            textColor: CulturalCategory.other.textColor,
+            onTap: () {
+              setState(() {
+                _selectedCategory = _selectedCategory == CulturalCategory.other
+                    ? null
+                    : CulturalCategory.other;
               });
             },
           ),
@@ -1359,18 +1691,17 @@ class _MapScreenState extends State<MapScreen> {
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: const BoxDecoration(
-              color: Color(0xFF2E856E),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.check, size: 12, color: Colors.white),
-          ),
+          if (_canCollect(creature) && creature.imageAsset.isNotEmpty)
+            Image.asset(creature.imageAsset, width: 32, height: 32,
+                cacheWidth: 128, fit: BoxFit.contain, semanticLabel: creature.name)
+          else
+            const Icon(Icons.pets_rounded, size: 18, color: AppColors.primaryDark),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Hunt location reached in ${creature.country}!',
+              _canCollect(creature)
+                  ? '${creature.huntArea} hunt reached!'
+                  : 'Nearby hunt: ${creature.huntArea}',
               style: GoogleFonts.fredoka(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -1388,7 +1719,7 @@ class _MapScreenState extends State<MapScreen> {
                 border: Border.all(color: const Color(0xFF2E856E), width: 1.2),
               ),
               child: Text(
-                'Open Encounter',
+                _canCollect(creature) ? 'Open Encounter' : 'Preview',
                 style: GoogleFonts.fredoka(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -1409,35 +1740,26 @@ class _MapScreenState extends State<MapScreen> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Hunt Proximity Test Action
-        GestureDetector(
-          onTap: _triggerHuntProximitySimulation,
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFE0ED),
-              shape: BoxShape.circle,
-              border: Border.all(color: const Color(0xFF5A4D47), width: 1.8),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0xFFD6CBC3),
-                  offset: Offset(0, 3),
-                  blurRadius: 0,
-                ),
-              ],
-            ),
-            child: const Center(
-              child: Icon(
-                Icons.pets_rounded,
-                color: Color(0xFFD98BA8),
-                size: 20,
+        if (!_usePrototypeMap &&
+            (kIsWeb || Theme.of(context).platform == TargetPlatform.windows))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: IconButton.filled(
+              key: const Key('hover_pan'),
+              tooltip: _hoverPan
+                  ? 'Pause hover panning'
+                  : 'Enable hover panning',
+              style: IconButton.styleFrom(
+                backgroundColor: _hoverPan
+                    ? AppColors.primaryTeal
+                    : Colors.white,
+                foregroundColor: _hoverPan ? Colors.white : AppColors.darkBrown,
+                side: const BorderSide(color: AppColors.darkBrown, width: 1.8),
               ),
+              onPressed: () => setState(() => _hoverPan = !_hoverPan),
+              icon: const Icon(Icons.pan_tool_outlined, size: 20),
             ),
           ),
-        ),
-
         // Recenter Live GPS Target Button (Image 1) - Reads live GPS in Johor, Malaysia!
         GestureDetector(
           onTap: _recenterToCurrentLocation,
@@ -1520,8 +1842,46 @@ class _MapScreenState extends State<MapScreen> {
   // Perfectly fits the scale and position right above bottom navigation!
   // Replaced emoji with empty image link slot ready for user image insert!
   // ---------------------------------------------------------------------------
+  /// "1.2 km away" from the explorer's live GPS position, or null until a
+  /// real location fix is available (the default map centre is not used).
+  String? _distanceLabel(Discovery discovery) {
+    if (!_hasLiveLocation) return null;
+    final meters = discovery.distanceFrom(
+      _liveLocation.latitude,
+      _liveLocation.longitude,
+    );
+    return meters == null ? null : '${Discovery.formatDistance(meters)} away';
+  }
+
+  Widget _buildDistanceBadge(String label) {
+    return Container(
+      margin: const EdgeInsets.only(left: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8F6F4),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.primary),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.near_me_rounded, size: 11, color: AppColors.primary),
+          const SizedBox(width: 3),
+          Text(
+            label,
+            style: GoogleFonts.nunito(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              color: AppColors.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSelectedDiscoveryCard(Discovery discovery) {
-    final isBookmarked = _bookmarkedDiscoveryIds.contains(discovery.id);
+    final isBookmarked = appData.discoveries.isSaved(discovery.id);
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
@@ -1613,15 +1973,7 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                         ),
                         GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              if (isBookmarked) {
-                                _bookmarkedDiscoveryIds.remove(discovery.id);
-                              } else {
-                                _bookmarkedDiscoveryIds.add(discovery.id);
-                              }
-                            });
-                          },
+                          onTap: () => _toggleBookmark(discovery),
                           child: Icon(
                             isBookmarked
                                 ? Icons.bookmark_rounded
@@ -1630,6 +1982,31 @@ class _MapScreenState extends State<MapScreen> {
                             color: isBookmarked
                                 ? AppColors.coral
                                 : const Color(0xFF5A4D47),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        GestureDetector(
+                          key: const Key('close_discovery_preview_button'),
+                          onTap: () {
+                            setState(() => _selectedDiscovery = null);
+                          },
+                          behavior: HitTestBehavior.opaque,
+                          child: Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF3ECE6),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: const Color(0xFF5A4D47),
+                                width: 1.2,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 15,
+                              color: Color(0xFF5A4D47),
+                            ),
                           ),
                         ),
                       ],
@@ -1693,6 +2070,8 @@ class _MapScreenState extends State<MapScreen> {
                             ),
                           ),
                         ),
+                        if (_distanceLabel(discovery) case final distance?)
+                          _buildDistanceBadge(distance),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -1838,6 +2217,192 @@ class _MapScreenState extends State<MapScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _showReportDiscoveryDialog(Discovery discovery) async {
+    final detailsController = TextEditingController();
+    String? selectedReason;
+    bool isSubmitting = false;
+
+    try {
+      await showDialog(
+        context: context,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              return AlertDialog(
+                backgroundColor: const Color(0xFFFFF9F0),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  side: const BorderSide(color: Color(0xFF5A4D47), width: 1.5),
+                ),
+                title: Text(
+                  'Report Discovery',
+                  style: GoogleFonts.fredoka(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkBrown,
+                  ),
+                ),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        discovery.title,
+                        style: GoogleFonts.nunito(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Why are you reporting this discovery?',
+                        style: GoogleFonts.nunito(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedReason,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          hintText: 'Select a reason',
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        items: ReportService.reportReasons.map((reason) {
+                          return DropdownMenuItem<String>(
+                            value: reason,
+                            child: Text(
+                              reason,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: isSubmitting
+                            ? null
+                            : (value) {
+                                setDialogState(() {
+                                  selectedReason = value;
+                                });
+                              },
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Additional details (optional)',
+                        style: GoogleFonts.nunito(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: detailsController,
+                        maxLines: 3,
+                        maxLength: 500,
+                        decoration: InputDecoration(
+                          hintText: 'Tell us more about the problem...',
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: isSubmitting
+                        ? null
+                        : () => Navigator.pop(dialogContext),
+                    child: const Text('Cancel'),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: isSubmitting
+                        ? null
+                        : () async {
+                            if (selectedReason == null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Please select a report reason.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+
+                            setDialogState(() => isSubmitting = true);
+
+                            try {
+                              await ReportService().submitReport(
+                                discoveryId: discovery.id,
+                                reason: selectedReason!,
+                                details: detailsController.text,
+                              );
+
+                              if (!dialogContext.mounted) return;
+
+                              Navigator.pop(dialogContext);
+
+                              if (mounted) {
+                                ScaffoldMessenger.of(this.context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Report submitted successfully. Thank you!',
+                                    ),
+                                    backgroundColor: AppColors.primary,
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (!dialogContext.mounted) return;
+
+                              final errorText = e.toString();
+                              final message =
+                                  errorText.contains('23505') ||
+                                      errorText.toLowerCase().contains(
+                                        'duplicate',
+                                      )
+                                  ? 'You have already reported this discovery.'
+                                  : errorText.replaceFirst('Exception: ', '');
+
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(message),
+                                  backgroundColor: AppColors.coral,
+                                ),
+                              );
+
+                              setDialogState(() => isSubmitting = false);
+                            }
+                          },
+                    child: isSubmitting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text('Submit Report'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      detailsController.dispose();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2109,19 +2674,56 @@ class _MapScreenState extends State<MapScreen> {
                             size: 18,
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            'GPS: ${discovery.latitude?.toStringAsFixed(4)}, ${discovery.longitude?.toStringAsFixed(4)}',
-                            style: GoogleFonts.fredoka(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.primary,
+                          Expanded(
+                            child: Text(
+                              'GPS: ${discovery.latitude?.toStringAsFixed(4)}, ${discovery.longitude?.toStringAsFixed(4)}',
+                              style: GoogleFonts.fredoka(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.primary,
+                              ),
                             ),
                           ),
+                          if (_distanceLabel(discovery) case final distance?)
+                            _buildDistanceBadge(distance),
                         ],
                       ),
                     ),
                     const SizedBox(height: 24),
                   ],
+                ),
+              ),
+            ),
+
+            // Report Discovery Button
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+              child: SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton.icon(
+                  onPressed: () => _showReportDiscoveryDialog(discovery),
+                  icon: const Icon(
+                    Icons.flag_rounded,
+                    color: Color(0xFFE06B5A),
+                  ),
+                  label: Text(
+                    'Report this Discovery',
+                    style: GoogleFonts.fredoka(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFFE06B5A),
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(
+                      color: Color(0xFFE06B5A),
+                      width: 1.5,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -2651,8 +3253,8 @@ class _HighFidelityPrototypeMapPainter extends CustomPainter {
         icon = Icons.shopping_basket_rounded;
         break;
       case CulturalCategory.other:
-        fillColor = const Color(0xFFFFF0D1);
-        icon = Icons.workspace_premium_rounded;
+        fillColor = const Color(0xFFE8789A); // Rose
+        icon = Icons.explore_rounded;
         break;
     }
 

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 enum CulturalCategory {
@@ -33,7 +35,7 @@ enum CulturalCategory {
       case CulturalCategory.crafts:
         return Icons.shopping_basket_rounded;
       case CulturalCategory.other:
-        return Icons.workspace_premium_rounded;
+        return Icons.explore_rounded;
     }
   }
 
@@ -48,7 +50,7 @@ enum CulturalCategory {
       case CulturalCategory.crafts:
         return const Color(0xFFFFF6DF);
       case CulturalCategory.other:
-        return const Color(0xFFFFF0D1);
+        return const Color(0xFFFFE8EF);
     }
   }
 
@@ -63,7 +65,7 @@ enum CulturalCategory {
       case CulturalCategory.crafts:
         return const Color(0xFFE2B248);
       case CulturalCategory.other:
-       return const Color(0xFFD9B36C);
+        return const Color(0xFFE8789A);
     }
   }
 
@@ -78,7 +80,7 @@ enum CulturalCategory {
       case CulturalCategory.crafts:
         return const Color(0xFF8C6409);
       case CulturalCategory.other:
-        return const Color(0xFF8C6409);
+        return const Color(0xFFA3324F);
     }
   }
 }
@@ -93,9 +95,21 @@ class Discovery {
   final double? longitude;
   final String imageUrl; // Empty image link ready for user image insertion
   final bool isApproved;
+
+  /// The AI review turned this post down; [reviewNote] says why. Only the
+  /// owner sees rejected posts.
+  final bool isRejected;
+
+  /// The AI reviewer's one-sentence verdict, shown to the owner.
+  final String? reviewNote;
   final String contributor;
   final String? culturalSignificance;
   final bool isBookmarked;
+
+  /// Owner's auth user id; null for starter content added by the team.
+  final String? userId;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
 
   const Discovery({
     required this.id,
@@ -107,12 +121,52 @@ class Discovery {
     this.longitude,
     this.imageUrl = '', // Empty image link
     this.isApproved = true,
+    this.isRejected = false,
+    this.reviewNote,
     this.contributor = 'Community Explorer',
     this.culturalSignificance,
     this.isBookmarked = false,
+    this.userId,
+    this.createdAt,
+    this.updatedAt,
   });
 
+  /// Waiting for the AI review (or the review could not run yet).
+  bool get isPending => !isApproved && !isRejected;
+
+  bool matchesSearch(String query) =>
+      title.toLowerCase().contains(query) ||
+      location.toLowerCase().contains(query) ||
+      description.toLowerCase().contains(query);
+
   bool get hasCustomImage => imageUrl.trim().isNotEmpty;
+
+  bool isOwnedBy(String? uid) => uid != null && userId == uid;
+
+  /// Straight-line (great-circle) distance in metres from the given point to
+  /// this place, or null if the place has no GPS pin.
+  double? distanceFrom(double fromLatitude, double fromLongitude) {
+    final lat = latitude;
+    final lng = longitude;
+    if (lat == null || lng == null) return null;
+    const earthRadius = 6371000.0;
+    double rad(double degrees) => degrees * math.pi / 180;
+    final dLat = rad(lat - fromLatitude);
+    final dLng = rad(lng - fromLongitude);
+    final a =
+        math.pow(math.sin(dLat / 2), 2) +
+        math.cos(rad(fromLatitude)) *
+            math.cos(rad(lat)) *
+            math.pow(math.sin(dLng / 2), 2);
+    return 2 * earthRadius * math.asin(math.sqrt(a));
+  }
+
+  /// "350 m", "1.2 km" or "18 km", for distance badges.
+  static String formatDistance(double meters) {
+    if (meters < 1000) return '${(meters / 10).round() * 10} m';
+    final km = meters / 1000;
+    return km < 10 ? '${km.toStringAsFixed(1)} km' : '${km.round()} km';
+  }
 
   Discovery copyWith({
     String? id,
@@ -124,9 +178,14 @@ class Discovery {
     double? longitude,
     String? imageUrl,
     bool? isApproved,
+    bool? isRejected,
+    String? reviewNote,
     String? contributor,
     String? culturalSignificance,
     bool? isBookmarked,
+    String? userId,
+    DateTime? createdAt,
+    DateTime? updatedAt,
   }) {
     return Discovery(
       id: id ?? this.id,
@@ -138,9 +197,14 @@ class Discovery {
       longitude: longitude ?? this.longitude,
       imageUrl: imageUrl ?? this.imageUrl,
       isApproved: isApproved ?? this.isApproved,
+      isRejected: isRejected ?? this.isRejected,
+      reviewNote: reviewNote ?? this.reviewNote,
       contributor: contributor ?? this.contributor,
       culturalSignificance: culturalSignificance ?? this.culturalSignificance,
       isBookmarked: isBookmarked ?? this.isBookmarked,
+      userId: userId ?? this.userId,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -164,9 +228,33 @@ class Discovery {
       longitude: (map['longitude'] as num?)?.toDouble() ?? 103.7414,
       imageUrl: map['image_url']?.toString() ?? '',
       isApproved: map['is_approved'] == true,
+      isRejected: map['review_status'] == 'rejected',
+      reviewNote: map['review_note']?.toString(),
       contributor: map['contributor']?.toString() ?? 'Community Explorer',
       culturalSignificance: map['cultural_significance']?.toString(),
+      userId: map['user_id']?.toString(),
+      createdAt: DateTime.tryParse(map['created_at']?.toString() ?? ''),
+      updatedAt: DateTime.tryParse(map['updated_at']?.toString() ?? ''),
     );
+  }
+
+  /// Columns a user may write when creating or editing a discovery.
+  /// `id`, `user_id`, the review fields and timestamps are set by the
+  /// database and the AI review.
+  Map<String, dynamic> toWriteMap() {
+    return {
+      'title': title,
+      'category': category.name,
+      'location': location,
+      'description': description,
+      'latitude': latitude,
+      'longitude': longitude,
+      'image_url': imageUrl.isEmpty ? null : imageUrl,
+      'contributor': contributor,
+      'cultural_significance': (culturalSignificance?.trim().isEmpty ?? true)
+          ? null
+          : culturalSignificance,
+    };
   }
 
   Map<String, dynamic> toMap() {
