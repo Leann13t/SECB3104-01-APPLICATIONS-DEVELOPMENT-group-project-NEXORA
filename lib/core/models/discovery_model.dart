@@ -109,6 +109,7 @@ class Discovery {
   /// Owner's auth user id; null for starter content added by the team.
   final String? userId;
   final DateTime? createdAt;
+  final DateTime? updatedAt;
 
   const Discovery({
     required this.id,
@@ -127,6 +128,7 @@ class Discovery {
     this.isBookmarked = false,
     this.userId,
     this.createdAt,
+    this.updatedAt,
   });
 
   /// Waiting for the AI review (or the review could not run yet).
@@ -183,6 +185,7 @@ class Discovery {
     bool? isBookmarked,
     String? userId,
     DateTime? createdAt,
+    DateTime? updatedAt,
   }) {
     return Discovery(
       id: id ?? this.id,
@@ -201,6 +204,7 @@ class Discovery {
       isBookmarked: isBookmarked ?? this.isBookmarked,
       userId: userId ?? this.userId,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -230,6 +234,7 @@ class Discovery {
       culturalSignificance: map['cultural_significance']?.toString(),
       userId: map['user_id']?.toString(),
       createdAt: DateTime.tryParse(map['created_at']?.toString() ?? ''),
+      updatedAt: DateTime.tryParse(map['updated_at']?.toString() ?? ''),
     );
   }
 
