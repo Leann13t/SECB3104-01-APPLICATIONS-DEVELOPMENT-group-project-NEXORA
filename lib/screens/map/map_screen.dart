@@ -1312,128 +1312,163 @@ class _MapScreenState extends State<MapScreen>
   // ---------------------------------------------------------------------------
   // 2. Top Header (matching Image 1: LoraGuide, Subtitle, Notification, Profile)
   // ---------------------------------------------------------------------------
-  Widget _buildTopHeader() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFF5A4D47), width: 1.8),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x14000000),
-            offset: Offset(0, 3),
-            blurRadius: 8,
-          ),
-          BoxShadow(
-            color: Color(0xFFD6CBC3),
-            offset: Offset(0, 2),
-            blurRadius: 0,
-          ),
-        ],
+  
+
+Widget _buildTopHeader() {
+  return Container(
+    margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.96),
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(
+        color: const Color(0xFF5A4D47),
+        width: 1.8,
       ),
-      child: Row(
-        children: [
-          // Logo pin icon
-          Container(
-            width: 36,
-            height: 36,
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x14000000),
+          offset: Offset(0, 3),
+          blurRadius: 8,
+        ),
+        BoxShadow(
+          color: Color(0xFFD6CBC3),
+          offset: Offset(0, 2),
+          blurRadius: 0,
+        ),
+      ],
+    ),
+    child: Row(
+      children: [
+        // Location Mascot
+        SizedBox(
+          width: 48,
+          height: 48,
+          child: Image.asset(
+            'assets/images/location_mascot.png',
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const Icon(
+              Icons.location_pin,
+              size: 38,
+              color: AppColors.primary,
+            ),
+          ),
+        ),
+
+        const SizedBox(width: 8),
+
+        // Logo Name and GPS Status
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'LoraGuide',
+                style: GoogleFonts.fredoka(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.darkBrown,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                _isLocatingLiveGps
+                    ? 'Locating your position...'
+                    : _locationStatusText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.nunito(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.secondaryText,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(width: 6),
+
+        // Notification Bell
+        NotificationBell(
+          onProfile: widget.onNavigateTab == null
+              ? null
+              : () => widget.onNavigateTab!(4),
+          child: Container(
+            width: 40,
+            height: 40,
+            padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: AppColors.lightMint,
               shape: BoxShape.circle,
-              border: Border.all(color: AppColors.primary, width: 1.5),
-            ),
-            child: const Center(
-              child: Icon(
-                Icons.temple_buddhist_rounded,
+              border: Border.all(
                 color: AppColors.primary,
+                width: 1.5,
+              ),
+            ),
+            child: Image.asset(
+              'assets/icons/notification_bell.png',
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const Icon(
+                Icons.notifications_outlined,
                 size: 20,
+                color: AppColors.primaryTeal,
               ),
             ),
           ),
-          const SizedBox(width: 10),
+        ),
 
-          // Title & Subtitle: "LoraGuide - Discover culture. Explore the world."
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'LoraGuide',
-                  style: GoogleFonts.fredoka(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.darkBrown,
-                  ),
-                ),
-                Text(
-                  _isLocatingLiveGps
-                      ? 'Locating your position...'
-                      : _locationStatusText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.nunito(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.secondaryText,
-                  ),
+        const SizedBox(width: 10),
+
+        // Profile Avatar
+        GestureDetector(
+          onTap: () {
+            widget.onNavigateTab?.call(4);
+          },
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.lavender,
+              border: Border.all(
+                color: AppColors.darkBrown,
+                width: 1.8,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x18000000),
+                  offset: Offset(0, 2),
+                  blurRadius: 4,
                 ),
               ],
             ),
-          ),
-
-          // Notification Bell
-          NotificationBell(
-            onProfile: widget.onNavigateTab == null
-                ? null
-                : () => widget.onNavigateTab!(4),
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF0D1),
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFF5A4D47), width: 1.4),
-              ),
-              child: const Center(
-                child: Icon(
-                  Icons.notifications_outlined,
-                  size: 18,
-                  color: Color(0xFF5A4D47),
-                ),
-              ),
+            child: ClipOval(
+              child: (appData.profile.profile?.hasAvatar ?? false)
+                  ? Image.network(
+                      appData.profile.profile!.avatarUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.person_rounded,
+                        color: AppColors.darkBrown,
+                      ),
+                    )
+                  : Image.asset(
+                      'assets/icons/girl_avatar.png',
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.person_rounded,
+                        color: AppColors.darkBrown,
+                      ),
+                    ),
             ),
           ),
-          const SizedBox(width: 8),
-
-          // Profile Avatar Button
-          GestureDetector(
-            onTap: () {
-              widget.onNavigateTab?.call(4);
-            },
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: const Color(0xFFD4F6E6),
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFF5A4D47), width: 1.4),
-              ),
-              child: const Center(
-                child: Icon(
-                  Icons.person_rounded,
-                  size: 18,
-                  color: Color(0xFF2E856E),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
+}
 
   // ---------------------------------------------------------------------------
   // 3. Search Bar (matching Image 1)
