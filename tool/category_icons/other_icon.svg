@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1254" height="1254">
+  <!-- "Other" category: explorer's compass on a folded treasure map.
+       Same warm outlined style as food/heritage/artwork/craft icons. -->
+  <defs>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F6CB63"/>
+      <stop offset="1" stop-color="#D99A2B"/>
+    </linearGradient>
+    <radialGradient id="face" cx=".45" cy=".4" r=".7">
+      <stop offset="0" stop-color="#FFFBEF"/>
+      <stop offset="1" stop-color="#FBEBC6"/>
+    </radialGradient>
+  </defs>
+  <g stroke="#6B4A3A" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+
+    <!-- Folded map -->
+    <path d="M70 330 L170 300 L256 330 L342 300 L442 330 L442 452 L342 422 L256 452 L170 422 L70 452 Z" fill="#F7D48E"/>
+    <path d="M170 300 L256 330 L256 452 L170 422 Z" fill="#EDBB66"/>
+    <path d="M342 300 L442 330 L442 452 L342 422 Z" fill="#EDBB66"/>
+    <path d="M170 300 L170 422 M256 330 L256 452 M342 300 L342 422" fill="none" stroke-width="5"/>
+    <!-- island blobs -->
+    <path d="M92 400 q10 -22 34 -16 q20 6 16 24 q-6 18 -30 14 q-24 -4 -20 -22 z" fill="#8CCB9E" stroke-width="5"/>
+    <path d="M372 352 q14 -14 34 -6 q16 8 8 24 q-10 14 -30 8 q-18 -8 -12 -26 z" fill="#8CCB9E" stroke-width="5"/>
+    <!-- dashed route + X -->
+    <path d="M128 392 C 170 370, 210 420, 260 398 S 350 360, 392 370" fill="none" stroke="#E0533F" stroke-width="5" stroke-dasharray="4 12"/>
+    <path d="M382 360 l20 20 M402 360 l-20 20" stroke="#E0533F" stroke-width="7"/>
+
+    <!-- Leaves behind compass -->
+    <path d="M118 250 q-40 -40 -8 -92 q46 22 40 92 z" fill="#5DB373"/>
+    <path d="M118 250 q-14 -40 -8 -92" fill="none" stroke-width="4"/>
+    <path d="M394 246 q40 -36 12 -88 q-46 18 -44 86 z" fill="#5DB373"/>
+    <path d="M394 246 q14 -40 12 -88" fill="none" stroke-width="4"/>
+
+    <!-- Compass loop -->
+    <circle cx="256" cy="82" r="22" fill="none" stroke-width="12" stroke="#6B4A3A"/>
+    <circle cx="256" cy="82" r="22" fill="none" stroke-width="5" stroke="#F2C45A"/>
+    <rect x="238" y="96" width="36" height="24" rx="8" fill="url(#rim)"/>
+
+    <!-- Compass body -->
+    <circle cx="256" cy="226" r="116" fill="url(#rim)"/>
+    <circle cx="256" cy="226" r="94" fill="url(#face)" stroke-width="6"/>
+  </g>
+
+  <!-- ticks -->
+  <g stroke="#B88A55" stroke-width="5" stroke-linecap="round">
+    <path d="M256 140 v14 M256 298 v14 M170 226 h14 M328 226 h14"/>
+    <path d="M195 165 l8 8 M317 165 l-8 8 M195 287 l8 -8 M317 287 l-8 -8" stroke-width="4"/>
+  </g>
+  <!-- N E S W -->
+  <g font-family="Fredoka, Nunito, Arial Rounded MT Bold, Arial, sans-serif" font-weight="700" font-size="24" fill="#6B4A3A" text-anchor="middle">
+    <text x="256" y="180">N</text>
+    <text x="256" y="290">S</text>
+    <text x="203" y="234">W</text>
+    <text x="309" y="234">E</text>
+  </g>
+
+  <!-- Needle -->
+  <g stroke="#6B4A3A" stroke-width="6" stroke-linejoin="round">
+    <path d="M256 188 L276 226 L236 226 Z" fill="#F0604D"/>
+    <path d="M256 264 L276 226 L236 226 Z" fill="#4A9188"/>
+    <circle cx="256" cy="226" r="12" fill="#F6CB63"/>
+  </g>
+  <!-- glass shine -->
+  <path d="M200 170 q24 -28 62 -32" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" opacity=".85"/>
+
+  <!-- Hibiscus bottom-left -->
+  <g transform="translate(112 300)" stroke="#6B4A3A" stroke-width="6" stroke-linejoin="round">
+    <g fill="#F48FA8">
+      <path d="M0 0 q-34 -40 -4 -60 q26 -6 28 30 z" transform="rotate(0)"/>
+      <path d="M0 0 q-34 -40 -4 -60 q26 -6 28 30 z" transform="rotate(72)"/>
+      <path d="M0 0 q-34 -40 -4 -60 q26 -6 28 30 z" transform="rotate(144)"/>
+      <path d="M0 0 q-34 -40 -4 -60 q26 -6 28 30 z" transform="rotate(216)"/>
+      <path d="M0 0 q-34 -40 -4 -60 q26 -6 28 30 z" transform="rotate(288)"/>
+    </g>
+    <circle r="12" fill="#E2536F"/>
+    <path d="M0 0 l18 -22" fill="none" stroke="#F6CB63" stroke-width="5"/>
+    <circle cx="20" cy="-24" r="5" fill="#F6CB63" stroke-width="3"/>
+  </g>
+
+  <!-- Small flower bottom-right -->
+  <g transform="translate(410 296)" stroke="#6B4A3A" stroke-width="5">
+    <g fill="#FFC1CF">
+      <circle cx="0" cy="-14" r="12"/><circle cx="13" cy="-4" r="12"/><circle cx="8" cy="12" r="12"/>
+      <circle cx="-8" cy="12" r="12"/><circle cx="-13" cy="-4" r="12"/>
+    </g>
+    <circle r="8" fill="#F6CB63"/>
+  </g>
+
+  <!-- Sparkles -->
+  <g fill="#F6CB63" stroke="#6B4A3A" stroke-width="4" stroke-linejoin="round">
+    <path d="M410 96 q4 22 24 26 q-20 4 -24 26 q-4 -22 -24 -26 q20 -4 24 -26 z"/>
+    <path d="M96 104 q3 14 16 17 q-13 3 -16 17 q-3 -14 -16 -17 q13 -3 16 -17 z"/>
+  </g>
+  <circle cx="440" cy="176" r="6" fill="#9FD3E6"/>
+  <circle cx="72" cy="196" r="5" fill="#F48FA8"/>
+</svg>
