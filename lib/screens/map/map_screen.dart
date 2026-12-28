@@ -156,29 +156,8 @@ class _MapScreenState extends State<MapScreen>
   @override
   void initState() {
     super.initState();
-    // Show a preview card on open only when navigated with an explicit discovery.
+    // Only show a discovery preview when one was explicitly opened or tapped.
     _selectedDiscovery = widget.initialSelectedDiscovery;
-    if (_selectedDiscovery != null &&
-        _hasValidCoordinates(_selectedDiscovery!)) {
-      _hasCenteredOnInitialGps = true;
-    }
-
-    WidgetsBinding.instance.addObserver(this);
-    if (widget.active) _detectLiveGpsLocation();
-  }
-
-  @override
-  void didUpdateWidget(MapScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.active != oldWidget.active) _restartTracking();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive) return;
-    _foreground = state == AppLifecycleState.resumed;
-    _restartTracking();
-  }
 
   void _restartTracking() {
     _generation++;
@@ -1100,23 +1079,17 @@ class _MapScreenState extends State<MapScreen>
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SizedBox.expand(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final bool isWideScreen = constraints.maxWidth > 600;
-            // Reserve space above the navigation bar for the chat launcher.
-            final double cardBottom = navBarClearance;
-            final double maxControlsBottom =
-                (constraints.maxHeight - topInset - 162.0 - 186.0).clamp(
-                  cardBottom + 12,
-                  double.infinity,
-                );
-            final double controlsBottom = _selectedDiscovery != null
-                ? (cardBottom + 206).clamp(cardBottom + 12, maxControlsBottom)
-                : cardBottom + 76;
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 1. Interactive Prototype Map Body (Default) or Google Map (toggled)
+          Positioned.fill(child: _buildMapBody()),
 
-            return Stack(
-              fit: StackFit.expand,
+          // 2. Top Header & Search Bar Overlay (matching Image 1)
+          SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 // 1. Map Body (fills 100% of the screen)
                 Positioned.fill(child: _buildMapBody()),
