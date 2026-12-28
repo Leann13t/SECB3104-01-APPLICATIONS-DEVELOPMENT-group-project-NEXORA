@@ -30,7 +30,7 @@ PlaceHit? suggestedVenue(String query) {
       .trim();
   if (!RegExp(r'^aloha 93( |$)').hasMatch(text)) return null;
   return (
-    label: 'Aloha 93 Cafe, Jalan Keranji, Sibu ? suggested pin',
+    label: 'Aloha 93 Cafe, Jalan Keranji, Sibu · suggested pin',
     point: const LatLng(2.2936934, 111.8269141),
     area: false,
   );
