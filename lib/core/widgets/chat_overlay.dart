@@ -26,6 +26,9 @@ class ChatOverlay extends StatefulWidget {
     required this.chat,
     required this.child,
   });
+  static ValueChanged<bool>? previewListener(BuildContext context) =>
+      context.findAncestorStateOfType<_ChatOverlayState>()?._onPreview;
+
   final ChatRoutes routes;
   final TripChat chat;
   final Widget child;
@@ -35,6 +38,15 @@ class ChatOverlay extends StatefulWidget {
 
 class _ChatOverlayState extends State<ChatOverlay> {
   Offset? position;
+  bool _previewVisible = false;
+
+  void _onPreview(bool visible) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _previewVisible != visible) {
+        setState(() => _previewVisible = visible);
+      }
+    });
+  }
   void open() {
     final nav = widget.routes.navigator;
     if (!widget.chat.signedIn || nav?.overlay == null) return;
@@ -87,7 +99,8 @@ class _ChatOverlayState extends State<ChatOverlay> {
           child: ListenableBuilder(
             listenable: Listenable.merge([widget.routes.visible, widget.chat]),
             builder: (context, _) {
-              if (!widget.chat.signedIn ||
+              if (_previewVisible ||
+                  !widget.chat.signedIn ||
                   !widget.routes.visible.value ||
                   MediaQuery.viewInsetsOf(context).bottom > 0) {
                 return const SizedBox.shrink();

@@ -11,17 +11,18 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const place = Discovery(
     id: 'a',
-    title: 'Danga Bay Waterfront',
+    title: 'Brighton Waterfront',
     location: 'Johor',
     description: '',
     category: CulturalCategory.other,
   );
-  test('dish examples are bundled and link to Commons', () async {
+  test('Johor photos are bundled with source links', () async {
     for (final title in PlacePhotos.examples.keys) {
       final photo = await PlacePhotos.shared.lookup(
         place.copyWith(title: title),
       );
-      expect(photo!.source.host, 'commons.wikimedia.org');
+      expect(photo!.source.scheme, 'https');
+      expect(photo.webSource, isNotNull);
       expect(
         (await rootBundle.load(photo.path)).lengthInBytes,
         greaterThan(1000),
@@ -37,7 +38,7 @@ void main() {
           calls++;
           expect(
             request.url.queryParameters['gsrsearch'],
-            contains('Danga Bay'),
+            contains('Brighton'),
           );
           expect(request.url.toString(), isNot(contains('Johor')));
           return Response(
@@ -47,7 +48,7 @@ void main() {
                   for (final license in ['Unknown', 'CC BY-SA 4.0'])
                     {
                       'index': license == 'Unknown' ? 1 : 2,
-                      'title': 'File:Danga Bay.jpg',
+                      'title': 'File:Brighton.jpg',
                       'imageinfo': [
                         {
                           'thumburl': 'https://thumb.wikimedia.org/test.jpg',

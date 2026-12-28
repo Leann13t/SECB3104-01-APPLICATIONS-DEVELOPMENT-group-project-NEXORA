@@ -1,3 +1,5 @@
+import 'package:nexora/core/widgets/chat_overlay.dart';
+import 'package:nexora/viewmodels/trip_chat.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
@@ -136,8 +138,15 @@ void main() {
     // Discoveries now come from Supabase; give the map sample data through
     // a fake service.
     final data = await tester.runAsync(loadedGuestAppData);
+    final routes = ChatRoutes();
+    final chat = TripChat()..setOwner('u');
+    final launcher = find.bySemanticsLabel('Ask Lora AI');
     await tester.pumpWidget(
-      AppScope(data: data!, child: const MaterialApp(home: MapScreen())),
+      AppScope(data: data!, child: MaterialApp(
+        navigatorObservers: [routes],
+        builder: (_, child) => ChatOverlay(routes: routes, chat: chat, child: child!),
+        home: const MapScreen(),
+      )),
     );
     await tester.pump();
 
@@ -154,6 +163,7 @@ void main() {
     expect(find.text('View Details ->'), findsNothing);
     expect(find.text('Directions'), findsNothing);
 
+    expect(launcher, findsOneWidget);
     // Tap a discovery marker to show preview card
     final markerFinder = find.byIcon(Icons.location_on_rounded);
     expect(markerFinder, findsWidgets);
@@ -162,6 +172,8 @@ void main() {
 
     expect(find.text('View Details ->'), findsOneWidget);
     expect(find.text('Directions'), findsOneWidget);
+    await tester.pump();
+    expect(launcher, findsNothing);
 
     // Close button dismisses preview card
     await tester.tap(find.byKey(const Key('close_discovery_preview_button')));
@@ -169,6 +181,8 @@ void main() {
 
     expect(find.text('View Details ->'), findsNothing);
 
+    await tester.pump();
+    expect(launcher, findsOneWidget);
     // Dragging the map in multiple directions works smoothly without exceptions
     await tester.drag(mapFinder, const Offset(120, 0));
     await tester.pump();
