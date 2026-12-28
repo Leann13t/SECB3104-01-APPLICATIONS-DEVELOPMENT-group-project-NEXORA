@@ -20,6 +20,11 @@ class CollectionViewModel extends ChangeNotifier {
   final CollectionService _service;
 
   String? _userId;
+  int _generation = 0;
+
+  Future<void> refreshAwards(String owner) async {
+    if (_userId == owner) await load(userId: owner);
+  }
   Map<String, DateTime> _collected = {};
   bool _isLoading = false;
   String? _lastError;
@@ -44,6 +49,8 @@ class CollectionViewModel extends ChangeNotifier {
       .toList();
 
   Future<void> load({String? userId}) async {
+    final generation = ++_generation;
+    if (userId != _userId) _collected = {};
     _userId = userId;
     if (userId == null) {
       clearUser();
@@ -52,18 +59,25 @@ class CollectionViewModel extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      _collected = await _service.fetchCollected(userId);
+      final fresh = await _service.fetchCollected(userId);
+      if (generation != _generation) return;
+      _collected = fresh;
       _lastError = null;
     } catch (e) {
+      if (generation != _generation) return;
       debugPrint('Collection load error: $e');
       _lastError = friendlyDataError(e);
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (generation == _generation) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   void clearUser() {
+    _generation++;
+    _isLoading = false;
     _userId = null;
     _collected = {};
     notifyListeners();
