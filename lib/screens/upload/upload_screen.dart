@@ -1533,7 +1533,7 @@ Widget _buildCategorySelector() {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'When you submit, AI checks your photo and description. Food spots, heritage sites, murals, crafts and other cultural attractions appear on the Cultural Map right away; unrelated posts are rejected with a reason. Curated Hunt collectibles are curated separately by the LoraGuide team.',
+                  'When you submit, AI checks your photo and description. Food spots, heritage sites, murals, crafts and other cultural attractions appear on the Cultural Map right away; unrelated posts are rejected with a reason. Approved posts with a matching title can also unlock a Hunt icon.',
                   style: GoogleFonts.nunito(
                     fontSize: 11.5,
                     color: const Color(0xFF4A6B65),
