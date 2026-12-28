@@ -66,13 +66,8 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
-    // Default to the first local discovery in Johor, Malaysia
-    _selectedDiscovery =
-        widget.initialSelectedDiscovery ??
-        _discoveries.firstWhere(
-          (d) => d.id == 'd_johor_heritage',
-          orElse: () => _discoveries.first,
-        );
+    // Only show a discovery preview when one was explicitly opened or tapped.
+    _selectedDiscovery = widget.initialSelectedDiscovery;
 
     _detectLiveGpsLocation();
     _fetchApprovedSupabaseDiscoveries();
@@ -887,6 +882,7 @@ class _MapScreenState extends State<MapScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(
+        fit: StackFit.expand,
         children: [
           // 1. Interactive Prototype Map Body (Default) or Google Map (toggled)
           Positioned.fill(child: _buildMapBody()),

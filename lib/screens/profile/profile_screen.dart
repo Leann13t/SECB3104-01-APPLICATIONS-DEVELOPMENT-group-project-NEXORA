@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/models/discovery_model.dart';
 import '../../core/theme/app_colors.dart';
+import '../../services/auth_service.dart';
 
 class ProfileScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -15,7 +16,10 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  final AuthService _authService = AuthService();
   bool _isGirlAvatar = true;
+  String _username = '';
+  bool _isSavingProfile = false;
 
   // User cultural place contributions (clearly marked placeholder data for demo)
   final List<Map<String, dynamic>> _mySubmissions = [
@@ -93,6 +97,220 @@ class _ProfileScreenState extends State<ProfileScreen> {
       'border': Color(0xFFB5ACA2),
     },
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    final user = _authService.currentUser;
+    if (user == null) return;
+
+    final metadata = user.userMetadata ?? const <String, dynamic>{};
+    if (mounted) {
+      setState(() {
+        _username =
+            (metadata['username'] as String?) ??
+            (user.email ?? 'explorer').split('@').first;
+        _isGirlAvatar = metadata['avatar_key'] != 'boy';
+      });
+    }
+
+    try {
+      final profile = await _authService.getProfile();
+      if (!mounted || profile == null) return;
+      setState(() {
+        _username = (profile['username'] as String?) ?? _username;
+        _isGirlAvatar = profile['avatar_key'] != 'boy';
+      });
+    } catch (error) {
+      debugPrint('Profile load note: $error');
+    }
+  }
+
+  Future<void> _showEditProfileDialog() async {
+    final controller = TextEditingController(text: _username);
+    final formKey = GlobalKey<FormState>();
+    var selectedAvatar = _isGirlAvatar;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.background,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: const BorderSide(color: AppColors.darkBrown, width: 1.8),
+          ),
+          title: Text(
+            'Edit your profile',
+            style: GoogleFonts.fredoka(
+              fontWeight: FontWeight.w700,
+              color: AppColors.darkBrown,
+            ),
+          ),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Explorer name',
+                  style: GoogleFonts.nunito(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkBrown,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextFormField(
+                  controller: controller,
+                  maxLength: 20,
+                  decoration: InputDecoration(
+                    hintText: '3–20 letters, numbers, _ or .',
+                    filled: true,
+                    fillColor: Colors.white,
+                    counterText: '',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  validator: (value) {
+                    final name = value?.trim() ?? '';
+                    if (!RegExp(r'^[A-Za-z0-9_.]{3,20}$').hasMatch(name)) {
+                      return 'Use 3–20 letters, numbers, _ or .';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Choose an avatar',
+                  style: GoogleFonts.nunito(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkBrown,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _buildAvatarChoice(
+                      selected: selectedAvatar,
+                      assetPath: 'assets/icons/girl_avatar.png',
+                      label: 'Hana',
+                      onTap: () => setDialogState(() => selectedAvatar = true),
+                    ),
+                    const SizedBox(width: 18),
+                    _buildAvatarChoice(
+                      selected: !selectedAvatar,
+                      assetPath: 'assets/icons/boy_avatar.png',
+                      label: 'Alex',
+                      onTap: () => setDialogState(() => selectedAvatar = false),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: _isSavingProfile
+                  ? null
+                  : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: _isSavingProfile
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDialogState(() => _isSavingProfile = true);
+                      try {
+                        await _authService.updateProfile(
+                          username: controller.text.trim(),
+                          avatarKey: selectedAvatar ? 'girl' : 'boy',
+                        );
+                        if (!mounted || !dialogContext.mounted) return;
+                        setState(() {
+                          _username = controller.text.trim();
+                          _isGirlAvatar = selectedAvatar;
+                          _isSavingProfile = false;
+                        });
+                        Navigator.pop(dialogContext);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Profile updated.')),
+                        );
+                      } catch (error) {
+                        if (!mounted) return;
+                        if (dialogContext.mounted) {
+                          setDialogState(() => _isSavingProfile = false);
+                        }
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Could not update profile: $error'),
+                          ),
+                        );
+                      }
+                    },
+              child: _isSavingProfile
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+  }
+
+  Widget _buildAvatarChoice({
+    required bool selected,
+    required String assetPath,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Column(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? AppColors.primary : const Color(0xFFD6CBC3),
+                width: selected ? 3 : 1.5,
+              ),
+            ),
+            child: ClipOval(
+              child: Image.asset(
+                assetPath,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const Icon(Icons.person_rounded),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(label, style: GoogleFonts.nunito(fontWeight: FontWeight.w700)),
+        ],
+      ),
+    );
+  }
 
   Future<void> _handleSignOut() async {
     try {
@@ -291,15 +509,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
         GestureDetector(
-          onTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Settings: Notifications & Sync are active.'),
-                backgroundColor: AppColors.primary,
-                duration: Duration(seconds: 1),
-              ),
-            );
-          },
+          onTap: _showEditProfileDialog,
           child: Container(
             width: 42,
             height: 42,
@@ -316,7 +526,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
             child: const Icon(
-              Icons.tune_rounded,
+              Icons.edit_rounded,
               color: AppColors.darkBrown,
               size: 20,
             ),
@@ -359,18 +569,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             children: [
               // Avatar with click-to-switch indicator
               GestureDetector(
-                onTap: () {
-                  setState(() => _isGirlAvatar = !_isGirlAvatar);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Switched avatar to ${_isGirlAvatar ? "Explorer Hana" : "Explorer Alex"}!',
-                      ),
-                      backgroundColor: AppColors.primary,
-                      duration: const Duration(seconds: 1),
-                    ),
-                  );
-                },
+                onTap: _showEditProfileDialog,
                 child: Stack(
                   children: [
                     Container(
@@ -436,7 +635,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Row(
                       children: [
                         Text(
-                          _isGirlAvatar ? 'Hana Explorer' : 'Alex Explorer',
+                          '${_username.isEmpty ? (_isGirlAvatar ? 'Hana' : 'Alex') : _username} Explorer',
                           style: GoogleFonts.fredoka(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
