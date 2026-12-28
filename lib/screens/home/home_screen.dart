@@ -7,6 +7,8 @@ import '../../core/models/creature_model.dart';
 import '../../core/theme/app_colors.dart';
 import '../../services/auth_service.dart';
 import '../../viewmodels/app_data.dart';
+import '../../core/widgets/notification_bell.dart';
+import 'recommendation_photo.dart';
 
 class HomeScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -152,17 +154,10 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
           ),
           Row(
             children: [
-              GestureDetector(
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'No new notifications.',
-                      ),
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
-                },
+              NotificationBell(
+                onProfile: widget.onNavigateTab == null
+                    ? null
+                    : () => widget.onNavigateTab!(4),
                 child: Container(
                   width: 40,
                   height: 40,
@@ -1105,7 +1100,8 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
               separatorBuilder: (_, _) => const SizedBox(width: 14),
               itemBuilder: (context, index) {
                 final gem = gems[index];
-                return _buildDiscoveryCard(context, gem);
+                return _buildDiscoveryCard(context, gem,
+                    recommended: heading == 'Recommended for You');
               },
             ),
           ),
@@ -1192,7 +1188,7 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
   }
 
   // Discovery Card component
-  Widget _buildDiscoveryCard(BuildContext context, Discovery item) {
+  Widget _buildDiscoveryCard(BuildContext context, Discovery item, {required bool recommended}) {
     final categoryImagePath = _categoryImagePath(item.category);
     final placeholder = Center(
       child: categoryImagePath == null
@@ -1211,6 +1207,9 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
               ),
             ),
     );
+    final fallback = recommended && item.isApproved
+        ? RecommendationPhoto(item: item, placeholder: placeholder)
+        : placeholder;
     return GestureDetector(
       onTap: () {
         _showDiscoveryDetailSheet(context, item);
@@ -1250,9 +1249,9 @@ class _HomeScreenState extends State<HomeScreen> with AppDataListener {
                     ? Image.network(
                         item.imageUrl,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => placeholder,
+                        errorBuilder: (_, _, _) => fallback,
                       )
-                    : placeholder,
+                    : fallback,
               ),
             ),
 
