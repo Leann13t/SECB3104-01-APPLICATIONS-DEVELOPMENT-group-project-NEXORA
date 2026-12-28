@@ -34,18 +34,6 @@ class _VenuePickerState extends State<VenuePicker> {
   bool busy = false;
 
   @override
-  void initState() {
-    super.initState();
-    final venue = suggestedVenue(widget.address);
-    if (venue != null &&
-        (pin == null ||
-            const Distance().as(LengthUnit.Kilometer, pin!, venue.point) > 5)) {
-      pin = venue.point;
-      guidance = venue.label;
-    }
-  }
-
-  @override
   void dispose() {
     input.dispose();
     map.dispose();
@@ -138,8 +126,8 @@ class _VenuePickerState extends State<VenuePicker> {
               child: FlutterMap(
                 mapController: map,
                 options: MapOptions(
-                  initialCenter: selected ?? const LatLng(4, 109),
-                  initialZoom: selected == null && guidance == null ? 5 : 17,
+                  initialCenter: selected ?? const LatLng(0, 0),
+                  initialZoom: selected == null ? 1 : 17,
                   maxZoom: 19,
                   onTap: (_, point) => select(point),
                 ),
