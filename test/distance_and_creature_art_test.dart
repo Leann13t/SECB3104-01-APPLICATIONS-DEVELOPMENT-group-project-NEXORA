@@ -38,11 +38,15 @@ void main() {
     });
   });
 
-  test('every Hunt creature has art that exists in assets/creatures', () {
+  test('every Hunt creature has bundled artwork', () {
     for (final creature in CulturalCreature.curatedGlobalCreatures) {
       expect(
         creature.imageAsset,
-        startsWith('assets/creatures/'),
+        startsWith(
+          creature.country == 'Malaysia'
+              ? 'assets/icons/hunt/malaysia/'
+              : 'assets/creatures/',
+        ),
         reason: creature.id,
       );
       expect(
